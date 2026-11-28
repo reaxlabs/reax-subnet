@@ -654,7 +654,56 @@ class Check:
         return {"keys": keys, "per": per, "oc": oc, "layers": int(W.shape[0])}
 
     @staticmethod
-    def mixture_fp(R_fp, P_fp, fitr):
+    def merge_base(db, pkeys, root_key):
+        """v1.6.3 (RULES 3.2: "weights of a parent's own ancestors count as part of that parent, so moving your weights back towards the base is allowed"). The reference point of the
+        parent fit: the ONE lowest common ancestor of all declared parents in the comparison set (ancestor-or-self of every parent, not an ancestor of another such model), when it is not
+        the family root. A merge of fine-tunes of one intermediate model in task-arithmetic form (p1 + p2 + ... - (n-1) x base) moves back towards that base: measured from the family root
+        the non-negative fit cannot reproduce the negative base term and clamps a parent that is in the weights to 0 (found in a dispute, 28 Nov 2026); measured from the base every parent's
+        own change is measured as it is. A linear merge (shares adding up to 1) fits the same from either point. None (= measure from the family root, as 1.6.2) when a parent is not a
+        row of the comparison set, there is no common ancestor, there is more than one lowest one, the lowest one is private or void, or it is itself a declared parent."""
+        if len(pkeys) < 2 or any(db.get(k) is None for k in pkeys):
+            return None
+        anc = {k: set(db.ancestors(k)) for k in pkeys}
+        common = set.intersection(*({k} | anc[k] for k in pkeys))
+        if not common:
+            return None
+        up = {c: set(db.ancestors(c)) for c in common}
+        lowest = sorted(c for c in common if not any(c in up[o] for o in common if o != c))
+        if len(lowest) != 1 or lowest[0] == root_key:
+            return None
+        row = db.get(lowest[0]) or {}
+        if db.is_private(row) or row.get("void"):          # never a private or void model as the reference (intake and dry run alike; nothing private is named)
+            return None
+        if lowest[0] in pkeys:
+            # the base is itself a declared parent (e.g. a list model declared next to a fine-tune of it): measured from it, that parent has no change and could never be
+            # found, so the fit stays from the family root exactly as in 1.6.2 (found by the replay of every stored result before the release)
+            return None
+        return lowest[0]
+
+    ALIAS_RATIO = 0.05      # a declared parent whose change from the base is below this fraction of its change from the root is a copy of the base (r4)
+
+    @classmethod
+    def alias_of_base(cls, B_fp, R_fp, P_fp):
+        """v1.6.3 r4 (critic R3-S1): the index of the first declared parent that is (almost) the base itself - another revision with the same weights, a mirror, a near copy -
+        measured as the POOLED ratio sqrt(sum_k ||P - B||^2 / sum_k ||P - R||^2) over the aligned tensors below ALIAS_RATIO; else None. (Not a median over tensors: a parent
+        that trained only some modules, e.g. a LoRA on q/v, leaves most tensors equal to the base and would read 0 - critic r4 MUST-1.) Measured from the base, such a parent could
+        never be found, so the caller then keeps the 1.6.2 fit from the family root (as when the base is itself a declared parent)."""
+        if B_fp is None or R_fp is None:
+            return None
+        for i, P in enumerate(P_fp):
+            if P is None:
+                continue
+            nb = nr = 0.0
+            for k in aligned_keys(B_fp, R_fp, P):
+                p = P.body[k].astype(np.float64)
+                nb += float(np.sum((p - B_fp.body[k]) ** 2))
+                nr += float(np.sum((p - R_fp.body[k]) ** 2))
+            if nr > 0 and (nb / nr) ** 0.5 < cls.ALIAS_RATIO:
+                return i
+        return None
+
+    @staticmethod
+    def mixture_fp(R_fp, P_fp, fitr, extrapolate=False):
         """The sampled weights of the mixture of the declared parents as the fit found their proportions: root + sum(u_i * (parent_i - root)) on the fitted tensors, u_i = the fitted weight of
         parent i divided by the sum of the fitted weights of all parents (a parent that is the root counts with what the others leave, at least 0), so the weights add up to 1. A fit of an
         entry with a large change of its own can be biased in its SIZE (the fitted weights then add up to less than 1: 0.56 for the round-1 entry v5h, CALIBRATION.md 20.3) while the
@@ -662,6 +711,10 @@ class Check:
         from .fp import Fingerprint
         w = [max(d["weight"], 0.0) for d in fitr["per"]]
         tot = sum(w) or 1.0
+        if extrapolate and tot > 1.0:
+            # v1.6.3, measured from the parents' common ancestor: weights that add up to MORE than 1 are a merge that moves back towards that base (task arithmetic,
+            # p1 + p2 + ... - (n-1) x base, RULES 3.2); scaling them down to 1 would shrink the mixture towards the base. Kept as fitted. (Below 1 as before: the size bias.)
+            tot = 1.0
         ws = [(f, wi / tot) for f, wi, d in zip(P_fp, w, fitr["per"]) if not d["is_root"]]
         body = {}
         for k in fitr["keys"]:
@@ -699,10 +752,41 @@ class Check:
         samples = [("A", self.seed_a)] + ([("B", self.seed_b)] if self.seed_b else [])
         if not self.dry_run and not self.seed_b:
             self.notes.append("sealed Sample B seed (REAX_LINEAGE_SEED_B) not set: only Sample A was checked")
+        base_key = self.merge_base(db, pkeys, root_key)
+        base_raw, pre_raw = {}, {}
+        if base_key:
+            # ONE reference for every sample: the base is read on every sample first; if any read fails, every sample is measured from the family root (1.6.2)
+            db.view = None
+            try:
+                for sid, seed in samples:
+                    base_raw[sid] = self._model_fp(db, base_key, sid, seed)
+                    if base_raw[sid] is None:
+                        raise ValueError("no fingerprint on sample %s" % sid)
+                    pre_raw[sid] = (self._model_fp(db, root_key, sid, seed), [self._model_fp(db, pkeys[i], sid, seed, P_srcs[i]) for i in range(len(parents))])
+                    alias = self.alias_of_base(base_raw[sid], *pre_raw[sid])
+                    if alias is not None:
+                        self.notes.append("declared parent %s has (almost) no change of its own from the common ancestor %s of the declared parents (sample %s): the parent "
+                                          "fit is measured from the family root" % (self.display(db, pkeys[alias]), self.display(db, base_key), sid))
+                        base_key, base_raw = None, {}
+                        break
+            except Exception as e:
+                if is_transient(e):
+                    raise
+                self.notes.append("the common ancestor %s of the declared parents could not be read (%s): the parent fit is measured from the family root" % (
+                    self.display(db, base_key), type(e).__name__))
+                base_key, base_raw = None, {}
+        out["fit_reference"] = self.display(db, base_key or root_key)
+        if base_key:
+            self.notes.append("the declared parents have the common ancestor %s: the parent fit measures every change from it (RULES 3.2, a parent's ancestors count as part of "
+                              "that parent; checker 1.6.3); the fit from the family root is kept as information" % self.display(db, base_key))
         for sid, seed in samples:
             db.view = None
-            R_raw = self._model_fp(db, root_key, sid, seed)
-            P_raw = [self._model_fp(db, pkeys[i], sid, seed, P_srcs[i]) for i in range(len(parents))]
+            if sid in pre_raw:                    # read once before the loop (alias check)
+                R_raw, P_raw = pre_raw[sid][0], list(pre_raw[sid][1])
+            else:
+                R_raw = self._model_fp(db, root_key, sid, seed)
+                P_raw = [self._model_fp(db, pkeys[i], sid, seed, P_srcs[i]) for i in range(len(parents))]
+            B_raw = base_raw.get(sid)
             rho = effective_map(lm, P_raw[order[0]])
             C = get_fingerprint(src, seed, sid, self.cache_dir, self.spec, rho, publish_seed=(sid == "A"))
             C.meta["rev"] = src.rev
@@ -713,11 +797,13 @@ class Check:
                 out["layer_map"] = {"declared": {str(k): v for k, v in (lm or {}).items()} or None,
                                     "effective": {str(k): v for k, v in rho.items()}, "entry_layers": C.n_layers}
                 R_fp = db.seen(root_key, R_raw)
+                B_fp = db.seen(base_key, B_raw)
                 P_fp = [db.seen(pkeys[i], P_raw[i]) for i in range(len(parents))]
                 if sid == "A":
                     self.notes.append("layer_map in effect: the comparison models are read in the entry's layer numbering (%d entry layers)" % C.n_layers)
             else:
-                R_fp, P_fp = R_raw, P_raw
+                R_fp, B_fp, P_fp = R_raw, B_raw, P_raw
+            ref_fp = B_fp if B_fp is not None else R_fp
             samp = {"n_tensors": C.meta["n_tensors"], "values": C.meta["values"], "seconds": C.meta["seconds"],
                     "seed_sha256": seed_sha256(seed), "warnings": C.meta["warnings"]}
             if sid == "A":
@@ -733,11 +819,17 @@ class Check:
             fitr = None
             samp["frame"] = None
             try:
-                fitr = self.fit_parents(C, R_fp, P_fp)
+                fitr = self.fit_parents(C, ref_fp, P_fp)
                 for i, d in enumerate(fitr["per"]):
                     plist[i].update(weight=round(d["weight"], 4), se=round(d["se"], 4), lower_bound=round(d["lower_bound"], 4), is_root=d["is_root"])
-                samp["parents_fit"] = {"layers": fitr["layers"], "tensors": len(fitr["keys"])}
-                samp["frame"] = frame_check(C, self.mixture_fp(R_fp, P_fp, fitr), thr)             # the entry against the fitted mixture of its parents
+                samp["parents_fit"] = {"layers": fitr["layers"], "tensors": len(fitr["keys"]), "reference": self.display(db, base_key if ref_fp is not R_fp else root_key)}
+                samp["frame"] = frame_check(C, self.mixture_fp(ref_fp, P_fp, fitr, extrapolate=ref_fp is not R_fp), thr)     # the entry against the fitted mixture of its parents
+                if ref_fp is not R_fp:
+                    try:            # information only: the 1.6.2 fit from the family root
+                        fr = self.fit_parents(C, R_fp, P_fp)
+                        samp["parents_fit_from_root"] = [{"index": i, "weight": round(d["weight"], 4), "lower_bound": round(d["lower_bound"], 4)} for i, d in enumerate(fr["per"])]
+                    except Exception as e:
+                        samp["parents_fit_from_root"] = {"error": "%s: %s" % (type(e).__name__, e)}
             except Exception as e:           # never lose the check: the parents are then not confirmed on this sample (said in the reason)
                 samp["parents_fit"] = {"error": "%s: %s" % (type(e).__name__, e)}
             samp["parents"] = plist

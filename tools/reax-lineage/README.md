@@ -1,4 +1,4 @@
-# reax-lineage (stage-0 intake checker, round 2) - v1.6.2
+# reax-lineage (stage-0 intake checker, round 2) - v1.6.3
 
 CPU only. HTTP range reads of safetensors headers and sampled rows (no full downloads except the rare Tier B: 4 layers + 16,384 embedding rows).
 See the [Round 2 rulebook](https://reax.co/competitions/rules/v2.0/) for the intake procedure and `reax_lineage/thresholds.json` for checker thresholds.
@@ -74,6 +74,17 @@ v1.5 (intake-replay fixes, 14 Nov): (F1) `tokenizer_diff` merged the entry's and
 
 v1.5.1 (round-2 rule alignments, 14 Nov): (M4, RULES 2.4) a record that declares `architecture_changes.quantisation_aware_training: true` is no longer REFUSED `quantisation_round_trip`; the grid share stays in the result (`grid_share`, `weights.samples.*.grid`) and an information reason `quantisation_aware_declared` (class I) repeats it; an undeclared (or `false`) round trip is REFUSED as before, and non-float storage (`quantised_dtype`) is still REFUSED. (S4) the `transform_found` message (above). (S3, RULES 3.5, no change of behaviour, tests added) a copy of a model that the record or the repo files name, the start included, is REFUSED `copy`, no penalty; an unnamed copy is a MISDECLARATION_CANDIDATE `copy_undeclared`. (2.9) the entry's own account counts as own when the record names the committing hotkey (holder section above). (open issue 2 of v1.5.0) a transient Hugging Face failure inside Tier B, the evidence scan, the start / config reads is raised (exit 2, `error_kind: transient`) and never becomes a NEEDS_CORRECTION (table above). No threshold value changed. Evidence: CALIBRATION.md section 19, `../CHANGES.md` items 27-32.
 
+
+## v1.6.3 (28 Nov, candidate): the parent fit of a merge is measured from the parents' common ancestor
+
+RULES 3.2: "weights of a parent's own ancestors count as part of that parent, so moving your weights back towards the base is allowed." Up to 1.6.2 the joint fit of an entry with
+several parents measured every change from the family root. A merge of fine-tunes of one intermediate model in task-arithmetic form (p1 + p2 + ... - (n-1) x base) moves back towards
+that base; measured from the root, the non-negative fit cannot use the negative base term and clamps a parent that is in the weights to 0 (and the same record without that parent
+reads the same). Since 1.6.3 the fit, the frame check against the mixture of the parents and the entry's own change (what undeclared candidates are measured against) are measured from
+the ONE lowest common ancestor of all declared parents in the comparison set (`merge_base`), when it exists, is not the family root, is not private or void, and has a fingerprint on
+every sample, and is neither itself a declared parent nor (almost) the same model as one (a declared parent whose change from it is below 5 % of its change from the root, pooled over the sampled tensors: another revision with the same weights, a mirror). Otherwise every sample is measured from the family root, exactly as in 1.6.2 (also for an entry with one parent). Measured from the base, weights that add up to more than
+1 are kept as fitted in the mixture (not scaled down to 1). New result keys: `weights.fit_reference`, per sample `parents_fit.reference` and `parents_fit_from_root` (the 1.6.2 fit, information only);
+when the common ancestor is itself a declared parent (a model declared next to a fine-tune of it), the fit stays from the family root as in 1.6.2. Not changed: the fit of an own parent's own parents (`own_parent_not_confirmed`).
 
 ## v1.6.0 (round-2 rules d8 / d8b, 14 Nov): declared merges, parents, private comparison set
 
