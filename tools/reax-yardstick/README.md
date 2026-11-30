@@ -34,7 +34,7 @@ order is part of the hash. An item whose text does not match is refused and list
 ## Requirements
 
 * Python 3.10+ on Linux or macOS. The yardstick itself uses only the standard library.
-* To serve the model: one GPU that fits it in BF16 (entries have at most 36B parameters, so one 96 GB GPU) and
+* To serve the model: one GPU that fits it in BF16 (see the current [competition rules](https://reax.co/competitions/rules/) for the entry limit) and
   **vLLM's OpenAI-compatible server**. The preview pins **vLLM 0.33.0**. The readout needs `/tokenize` and
   `/v1/completions` with `logprob_token_ids`.
 * For `PV-HF`: the Decision Index reproduction kit (MIT), to rebuild the public suite on your machine.
