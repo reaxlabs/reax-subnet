@@ -40,9 +40,7 @@ def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, time
     fdir = Path(out_dir) / fam
     fdir.mkdir(parents=True, exist_ok=True)
     journal = fdir / "results.jsonl"
-    prior = read_jsonl_tolerant(journal)
-    if prior and journal.read_bytes()[-1:] != b"\n":  # torn tail from a killed run: rewrite the readable rows
-        atomic_write_text(journal, "".join(json.dumps(r, allow_nan=False) + "\n" for r in prior))
+    prior = read_jsonl_tolerant(journal, repair=True)
     done = finished_ids(prior, retry_errors)
     todo = [req for req, _ in pairs if req["_evaluation"]["run_id"] not in done]
 

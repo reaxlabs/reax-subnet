@@ -46,23 +46,29 @@ def iter_jsonl(path):
                 yield json.loads(line)
 
 
-def read_jsonl_tolerant(path):
-    """Read a journal, ignoring a torn last line (a run killed during an append)."""
-    out = []
+def read_jsonl_tolerant(path, *, repair=False):
+    """Ignore a torn final record. The resume writer also repairs the append boundary."""
+    rows = []
     path = Path(path)
     if not path.exists():
-        return out
-    lines = path.read_text(encoding="utf-8").split("\n")
-    for i, line in enumerate(lines):
-        if not line.strip():
-            continue
-        try:
-            out.append(json.loads(line))
-        except json.JSONDecodeError:
-            if i >= len(lines) - 2:
+        return rows
+    with path.open("r+b" if repair else "rb") as f:
+        line = b""
+        for line in f:
+            if not line.strip():
                 continue
-            raise
-    return out
+            try:
+                rows.append(json.loads(line.decode("utf-8")))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                tail_start = f.tell() - len(line)
+                if any(rest.strip() for rest in f):
+                    raise  # Damage inside the journal requires inspection.
+                if repair:
+                    f.truncate(tail_start)
+                return rows
+        if repair and line and not line.endswith(b"\n"):
+            f.write(b"\n")
+    return rows
 
 
 def atomic_write_text(path, text):

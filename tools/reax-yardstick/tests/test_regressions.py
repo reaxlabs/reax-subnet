@@ -98,3 +98,40 @@ class UncertaintyTests(unittest.TestCase):
             self.assertEqual(report["composite"], 100.)
             self.assertIsNone(report["composite_se"])
             self.assertIn("Composite SE is unknown", (out / "summary.md").read_text())
+
+
+class JournalTests(unittest.TestCase):
+    def test_resume_recovers_when_first_journal_row_is_torn(self):
+        for tail in (b'{"partial":', b'{"partial":\n', b'{"partial":"\xe2\x82'):
+            with self.subTest(tail=tail), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                journal = out / "PV-W2C/results.jsonl"
+                journal.parent.mkdir()
+                journal.write_bytes(tail)
+                args = ("PV-W2C", [pair("synthetic-1")], out, "http://example.invalid", "synthetic/model")
+                self.assertEqual(common.read_jsonl_tolerant(journal), [])
+                self.assertEqual(journal.read_bytes(), tail)
+                with patch.object(run, "answer_row", return_value=response()) as answer:
+                    self.assertEqual(run.run_family(*args, concurrency=1)["new_rows"], 1)
+                    self.assertEqual(run.run_family(*args, concurrency=1)["new_rows"], 0)
+                answer.assert_called_once()
+                row, = [json.loads(line) for line in journal.read_bytes().splitlines()]
+                self.assertEqual((row["run_id"], row["status"]), ("synthetic-1", "ok"))
+
+    def test_resume_preserves_valid_bytes_and_refuses_interior_damage(self):
+        prefix = b'{ "run_id": "already-finished", "status": "error" }'
+        for tail in (b"", b'\n{"partial":', b'\n{"partial":\n'):
+            with self.subTest(tail=tail), tempfile.TemporaryDirectory() as tmp:
+                journal = Path(tmp) / "PV-W2C/results.jsonl"
+                journal.parent.mkdir()
+                journal.write_bytes(prefix + tail)
+                run.run_family("PV-W2C", [], tmp, "http://example.invalid", "synthetic/model", concurrency=1)
+                self.assertEqual(journal.read_bytes(), prefix + b"\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "PV-W2C/results.jsonl"
+            journal.parent.mkdir()
+            damaged = prefix + b'\n{"partial":\n' + prefix
+            journal.write_bytes(damaged)
+            with self.assertRaises(json.JSONDecodeError):
+                run.run_family("PV-W2C", [], tmp, "http://example.invalid", "synthetic/model", concurrency=1)
+            self.assertEqual(journal.read_bytes(), damaged)
