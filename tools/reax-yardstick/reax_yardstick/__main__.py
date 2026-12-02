@@ -30,7 +30,14 @@ def add_item_args(p):
     p.add_argument("--hle", default=None, help="cais/hle test split: .parquet, .jsonl export, or 'hub' (PV-HLE)")
     p.add_argument("--families", default=",".join(itemlib.FAMILIES), help="comma list; default four preview families, optional PV-OWN public dev set")
     p.add_argument("--hf-per-benchmark", type=positive_int, help="sample up to N case groups per PV-HF benchmark from the pinned TUNE roster")
-    p.add_argument("--limit", type=int, default=0, help="at most N items per family (seeded, for a quick check)")
+    p.add_argument("--limit", type=item_limit, default=0, help="at most N items per family (seeded; -1 or 0 selects all)")
+
+
+def item_limit(value):
+    value = int(value)
+    if value < -1:
+        raise argparse.ArgumentTypeError("item limit must be -1 or greater")
+    return value
 
 
 def nonnegative_int(value):

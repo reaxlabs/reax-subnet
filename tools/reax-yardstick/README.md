@@ -60,7 +60,7 @@ python3 -m reax_yardstick run --model <org>/<repo>@<revision> --engine-url http:
 
 `--served-model-name` sets the name your server expects; the default is the repo id. Without `--di-suite` or `--hle`, those families are
 skipped. The composite then uses the families you ran, with the weights renormalised, and the report says
-`complete: false`. For a quick check, `--limit 50` takes 50 items per family (a fixed seeded subsample). A stopped
+`complete: false`. For a quick check, `--limit 50` takes 50 items per family (a fixed seeded subsample). The default, `--limit 0` and `--limit -1` select all items. A stopped
 run resumes where it stopped: run the same command again. Use a separate `--out` directory when changing the model, server, or item selection.
 
 Output in `yardstick-runs/<repo>-<revision>/` (or `--out`):

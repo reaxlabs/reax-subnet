@@ -44,7 +44,9 @@ def load_index(fam, items_dir=ITEMS_DIR):
 
 def subsample(ids, n, seed="reax-yardstick"):
     """First n ids in a seeded hash order (deterministic, machine independent)."""
-    if not n or n >= len(ids):
+    if n is not None and n < -1:
+        raise ValueError("item limit must be -1 or greater")
+    if n in (None, -1, 0) or n >= len(ids):
         return list(ids)
     return sorted(ids, key=lambda i: hashlib.sha256(f"{seed}|{i}".encode()).hexdigest())[:n]
 

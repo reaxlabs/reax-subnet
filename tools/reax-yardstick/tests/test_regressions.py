@@ -1,4 +1,6 @@
 """Offline regression tests for scoring, acquisition, and resume."""
+from contextlib import redirect_stdout
+import io
 import json
 import math
 import tempfile
@@ -7,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from reax_yardstick import common, items, run, scoring, serve
+from reax_yardstick.__main__ import main
 from test_diagnostics import pair, response
 
 
@@ -135,3 +138,23 @@ class JournalTests(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 run.run_family("PV-W2C", [], tmp, "http://example.invalid", "synthetic/model", concurrency=1)
             self.assertEqual(journal.read_bytes(), damaged)
+
+
+class SubsampleTests(unittest.TestCase):
+    def test_subsample_unlimited_preserves_every_id_and_its_order(self):
+        ids = ["synthetic-c", "synthetic-a", "synthetic-b"]
+        for limit in (-1, None, 0, len(ids), len(ids) + 1):
+            with self.subTest(limit=limit):
+                self.assertEqual(items.subsample(ids, limit), ids)
+        with self.assertRaises(ValueError):
+            items.subsample(ids, -2)
+
+    def test_negative_one_loads_the_same_roster_as_the_cli_default(self):
+        index = [{"id": rid} for rid in ["synthetic-c", "synthetic-a", "synthetic-b"]]
+        selected = {row["id"] for row in index}
+        with patch.object(items, "load_index", return_value=index), patch.object(items, "load_family") as load:
+            load.return_value = ([], {"missing": [], "hash_mismatch": []})
+            for extra in ([], ["--limit", "-1"]):
+                with self.subTest(extra=extra), redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(["verify-items", "--families", "PV-W2C", *extra]), 0)
+                    self.assertEqual(load.call_args.args[1], selected)
