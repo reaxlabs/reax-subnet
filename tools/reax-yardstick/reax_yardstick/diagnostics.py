@@ -18,7 +18,7 @@ FAILURES = ("truncated", "context_exceeded", "unsupported", "refused", "errored"
 
 def classify_failure(row):
     declared = row.get("failure_kind") or row.get("status")
-    if declared in {"abstained", "unanswered"}:
+    if declared in {"abstained", "unanswered", "unscorable"}:
         return "unanswered"
     if declared in FAILURES:
         return declared
@@ -149,7 +149,7 @@ def journal(path):
     return {r["run_id"]: r for r in read_jsonl_tolerant(path)}
 
 
-def build(loaded, loaders, out, execution):
+def build(loaded, loaders, out, execution, quality):
     out = Path(out)
     sym = out / "symmetry"
     sizes = read_json(sym / "selected.json", {})
@@ -159,6 +159,8 @@ def build(loaded, loaders, out, execution):
         families[fam] = family_report(fam, pairs, loader.get("indexed", len(pairs)),
                                       journal(out / fam / "results.jsonl"), journal(sym / fam / "results.jsonl"),
                                       sizes.get(fam, 0), execution.get("max_model_len"))
+        if fam in quality:
+            families[fam]["coverage"]["unscorable"] = quality[fam]["n_unscorable"]
     return {"label": LABEL, "hf_rule": HF_RULE, "jevbench_method": JEV_NOTE, "families": families,
             "serving_warnings": serving_warnings(execution), "max_model_len": execution.get("max_model_len")}
 
@@ -184,6 +186,8 @@ def markdown(report):
                       f"share above 50 {fmt(v['share_over_50_options'])}. On {v['tokenized_prompts']} measured prompts, "
                       f"tokens min/mean/max {fmt(v['min_prompt_tokens'])}/{fmt(v['mean_prompt_tokens'])}/"
                       f"{fmt(v['max_prompt_tokens'])}. Served context limit {report['max_model_len']}."])
+        if v.get("unscorable"):
+            lines.append(f"- {v['unscorable']} unscorable item(s) excluded from the family score.")
         if v["context_limit_below_longest"]:
             lines.append("- **Served context limit is below the longest measured kit prompt.**")
         if s["requested"]:

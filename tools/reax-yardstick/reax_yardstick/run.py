@@ -16,9 +16,20 @@ def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+def has_answers(response):
+    answers = response.get("answers", response.get("probs"))
+    if isinstance(answers, list):  # Multi-question public dev items carry one probability map per question.
+        return bool(answers) and all(answers)
+    return bool(answers)
+
+
+def finished_ids(rows, retry_errors):
+    return {r["run_id"] for r in latest_rows(rows) if r.get("status") == "ok" or not retry_errors}
+
+
 def has_pending(fam, pairs, out_dir, retry_errors):
     rows = read_jsonl_tolerant(Path(out_dir) / fam / "results.jsonl")
-    done = {r["run_id"] for r in rows if r.get("status") == "ok" or not retry_errors}
+    done = finished_ids(rows, retry_errors)
     return any(g["id"] not in done for _, g in pairs)
 
 
@@ -32,7 +43,7 @@ def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, time
     prior = read_jsonl_tolerant(journal)
     if prior and journal.read_bytes()[-1:] != b"\n":  # torn tail from a killed run: rewrite the readable rows
         atomic_write_text(journal, "".join(json.dumps(r, allow_nan=False) + "\n" for r in prior))
-    done = {r["run_id"] for r in prior if r.get("status") == "ok" or not retry_errors}
+    done = finished_ids(prior, retry_errors)
     todo = [req for req, _ in pairs if req["_evaluation"]["run_id"] not in done]
 
     def one(row):
@@ -40,7 +51,8 @@ def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, time
         t = time.monotonic()
         result = {"run_id": row["_evaluation"]["run_id"], "started_utc": utc_now()}
         try:
-            result.update(status="ok", response=answer_row(client, row, style))
+            response = answer_row(client, row, style)
+            result.update(status="ok" if has_answers(response) else "unscorable", response=response)
         except Exception as e:  # noqa: BLE001 - recorded per row, like the preview
             result.update(status="error", error=str(e)[:500], exception=type(e).__name__)
         result["prompt_token_lengths"] = client.prompt_token_lengths
@@ -66,6 +78,8 @@ def latest_rows(journal_rows):
     """Last row per run id (a retried error is superseded by its retry)."""
     last = {}
     for r in journal_rows:
+        if r.get("status") == "ok" and "response" in r and not has_answers(r["response"]):
+            r = {**r, "status": "unscorable"}  # Journals from before empty answers had their own status.
         last[r["run_id"]] = r
     return list(last.values())
 
@@ -104,8 +118,10 @@ def build_report(loaded, out_dir, model, revision, engine, loader_reports, items
         quality[fam] = {k: res[k] for k in ("n_error", "n_unscorable", "n_missing")}
         quality[fam]["n_planned"] = len(pairs)
     agg = scoring.weighted_aggregate(fam_stats, itemlib.WEIGHTS)
-    complete = all(len(loaded.get(f, [])) == loader_reports.get(f, {}).get("indexed", -1) and quality.get(f, {}).get("n_error", 1) == 0
-                   and quality.get(f, {}).get("n_missing", 1) == 0 for f in itemlib.FAMILIES)
+    complete = all(f in fam_stats and 0 < fam_stats[f]["n"] == len(loaded[f]) == loader_reports.get(f, {}).get("indexed")
+                   for f in itemlib.FAMILIES)
+    if "PV-OWN" in loader_reports:
+        complete = complete and len(own_scored) == loader_reports["PV-OWN"]["indexed"]
     execution = execution or provenance.unknown_run(items_manifest_sha256)
     body = {
         "kit": "reax-yardstick", "kit_version": __version__, "created_utc": utc_now(),
@@ -133,7 +149,7 @@ def build_report(loaded, out_dir, model, revision, engine, loader_reports, items
         "families": provenance.item_set_hashes(loaded),
         "scored_families": provenance.item_set_hashes(scored),
     }}
-    body["diagnostics"] = diagnostics.build(loaded, loader_reports, out_dir, execution)
+    body["diagnostics"] = diagnostics.build(loaded, loader_reports, out_dir, execution, quality)
     body = _clean(body)
     atomic_write_json(Path(out_dir) / "yardstick.json", body)
     atomic_write_json(Path(out_dir) / "yardstick.items.json", items_by_family)
@@ -162,6 +178,9 @@ def summary_text(b):
     lines += ["", f"HF public: {_fmt(b['hf_public'])}", "", AA_COVERAGE, "",
               "Complete run (every item loaded and answered): " + ("yes" if b["complete"] else "**no** (composite uses the families present, weights renormalised)"),
               "", b["note"]]
+    for fam, counts in b["quality"].items():
+        if counts["n_unscorable"]:
+            lines.append(f"- {fam}: {counts['n_unscorable']} unscorable item(s) excluded from the family score.")
     for fam, lr in b["loader"].items():
         if lr.get("note"):
             lines.append(f"- {fam}: {lr['note']}")

@@ -207,7 +207,7 @@ The readout code is the preview's, ported line by line:
   the score-rubric handling are the preview's.
 * The fast next-token label readout is the preview's: chat template through vLLM `/tokenize`, label-prefix trie,
   `logprob_token_ids`, softmax over label log-likelihoods, first label wins a tie.
-* Scoring is the preview's code. `question_correct`, `item_score`, `score_journal`, `family_summary` and
+* Scoring is the preview's code. `question_correct`, `item_score`, `family_summary` and
   `weighted_aggregate` are byte-identical (`tests/test_kit.py` pins their hashes). An item scores the share of its
   questions answered right. A yes/no question counts as yes when p ≥ 0.5. A family score is the mean over items (0-100), with an SE
   clustered by item. The composite is the weighted mean, and its SE treats the families as independent.
@@ -220,7 +220,10 @@ Differences in the code path, none of which changes a score:
 1. The preview runs each family through its pool client in a subprocess, with receipts and cost accounting. The yardstick runs
    the same per-item readout in a thread pool, with a resumable journal.
 2. If any item errors, the preview stops and gives no score. The yardstick scores the items that answered, counts the
-   errors, and reports `complete: false` (exit code 3). `--retry-errors` asks failed items again.
+   errors, and reports `complete: false` (exit code 3). Completeness requires a scored result for every selected
+   item in all four preview families and an answer for each selected optional dev item. Empty answer maps count as
+   unscorable. Coverage reports how many items the scorer excluded as unscorable, including unanswered requests.
+   `--retry-errors` retries errors and empty responses, including those marked successful in older journals.
 3. The preview draws about 1,000 items per week; the yardstick uses all items (or `--limit`).
 4. Items come through loaders with hash checks instead of frozen copies, so the content is the same by construction.
 5. Your vLLM version and GPU are your own. Log-probabilities can differ slightly across vLLM versions and GPUs, so small

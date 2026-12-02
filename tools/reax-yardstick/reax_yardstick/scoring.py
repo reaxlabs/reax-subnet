@@ -1,11 +1,11 @@
 # Ported verbatim from the preview scorer (lib/scoring.py of the REAX preview pipeline): question_correct,
-# item_score, score_journal, mean, sd, family_summary and weighted_aggregate are byte-identical to the
+# item_score, mean, sd, family_summary and weighted_aggregate are byte-identical to the
 # functions the preview uses. Do not edit them here without changing the preview too (tests/test_kit.py pins
-# their sha256).
+# their sha256). score_journal also counts explicit unscorable rows.
 """Per-item scoring of journals against gold, and aggregates.
 
 Journal row (written by reax_yardstick.run):
-  {"run_id": ..., "status": "ok"|"error", "response": {"answers": {qid: {...}}}, ...}
+  {"run_id": ..., "status": "ok"|"error"|"unscorable", "response": {"answers": {qid: {...}}}, ...}
 Request row: {"questions": {qid: {"type": "choice"|"score"|"noul", ...}}, "_evaluation": {"run_id": ...}}
 Gold row:    {"id": run_id, "answers": {qid: str | bool | None}}
 
@@ -65,6 +65,9 @@ def score_journal(requests, golds, journal):
         if rid not in by_id:
             continue
         seen.add(rid)
+        if j.get("status") == "unscorable":
+            n_unscorable += 1
+            continue
         if j.get("status") != "ok":
             n_error += 1
             continue

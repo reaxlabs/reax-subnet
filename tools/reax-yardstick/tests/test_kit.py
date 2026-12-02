@@ -23,11 +23,11 @@ from reax_yardstick import items as itemlib, scoring  # noqa: E402
 from reax_yardstick.common import content_sha256, sha256_file, sha256_text, canonical_json  # noqa: E402
 from reax_yardstick.readout import render_prompt, render_prompt_aa  # noqa: E402
 
-# sha256 of each scoring function's source, identical to the REAX preview scorer (see README "Same scoring").
+# sha256 of each scoring function's source, including the kit's explicit unscorable-row handling (see README "Same scoring").
 SCORING_PINS = {
     "question_correct": "40a0ed6296d401ec1e993a20df303e2d3a28634b446d6abb454d30f858c6df84",
     "item_score": "9e5b00c9c7f79057321b5c1f06044e4b9f8331f45a3fae49b939ae05be558597",
-    "score_journal": "7920526bb3a95c5666582eae6ecc5c009412bcc8697f83ef15d04097a42b7f64",
+    "score_journal": "be350092aeec161414ba170c4c5a4c4c5141ef49729ae2c53d6d30735d510bbe",
     "mean": "ae0b9cb71bee6c566a33f7c87fe3f9c54c57337d0dabf4c415257ad36fcae6d1",
     "sd": "ced13feba380ac02d1bdd9e53573a78b69ddf87662857ca4b4a42d78eaa8ceed",
     "family_summary": "efa0d1ce2b89f874b04f53a2b8522023c33475834b7b6e2dc1e983b8029647cc",
