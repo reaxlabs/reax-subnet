@@ -207,10 +207,12 @@ The readout code is the preview's, ported line by line:
   the score-rubric handling are the preview's.
 * The fast next-token label readout is the preview's: chat template through vLLM `/tokenize`, label-prefix trie,
   `logprob_token_ids`, softmax over label log-likelihoods, first label wins a tie.
-* Scoring is the preview's code. `question_correct`, `item_score`, `family_summary` and
-  `weighted_aggregate` are byte-identical (`tests/test_kit.py` pins their hashes). An item scores the share of its
+* The kit uses the preview's item and family scoring. `question_correct`, `item_score` and
+  `family_summary` are byte-identical (`tests/test_kit.py` pins their hashes). An item scores the share of its
   questions answered right. A yes/no question counts as yes when p ≥ 0.5. A family score is the mean over items (0-100), with an SE
   clustered by item. The composite is the weighted mean, and its SE treats the families as independent.
+  If a contributing family has unknown SE (for example, only one scored item), the kit reports
+  `composite_se: null`. A known composite mean remains available.
 
 We checked this. The preview pipeline and the yardstick read the same mock model on all 5,232 items. Every answer,
 every item score, every family mean and SE and the composite came out identical.

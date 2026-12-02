@@ -1,11 +1,12 @@
 """Offline regression tests for scoring, acquisition, and resume."""
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from reax_yardstick import common, items, run, serve
+from reax_yardstick import common, items, run, scoring, serve
 from test_diagnostics import pair, response
 
 
@@ -74,3 +75,26 @@ class CoverageTests(unittest.TestCase):
                         self.assertEqual(acquire(retry=True), 1)
                         self.assertEqual(acquire(retry=True), 0)
                     self.assertEqual(run.score_family(args[1], out, args[0])[1]["n"], 1)
+
+
+class UncertaintyTests(unittest.TestCase):
+    def test_unknown_family_uncertainty_remains_unknown(self):
+        for unknown in (math.nan, None):
+            with self.subTest(unknown=unknown):
+                stats = {"singleton": {"mean": 50., "se": unknown, "n": 1},
+                         "known": {"mean": 80., "se": 2., "n": 10}}
+                self.assertTrue(math.isnan(scoring.weighted_aggregate(stats, {"singleton": 1})["se"]))
+                mixed = scoring.weighted_aggregate(stats, {"singleton": 1, "known": 1})
+                self.assertEqual(mixed["mean"], 65.)
+                self.assertTrue(math.isnan(mixed["se"]))
+                self.assertEqual(scoring.weighted_aggregate(stats, {"singleton": 0, "known": 1})["se"], 2.)
+
+    def test_unknown_se_serializes_as_null_and_is_explained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            synthetic_report(out, response())
+            report = common.read_json(out / "yardstick.json")
+            self.assertTrue(report["complete"])
+            self.assertEqual(report["composite"], 100.)
+            self.assertIsNone(report["composite_se"])
+            self.assertIn("Composite SE is unknown", (out / "summary.md").read_text())

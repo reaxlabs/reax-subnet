@@ -178,6 +178,8 @@ def summary_text(b):
     lines += ["", f"HF public: {_fmt(b['hf_public'])}", "", AA_COVERAGE, "",
               "Complete run (every item loaded and answered): " + ("yes" if b["complete"] else "**no** (composite uses the families present, weights renormalised)"),
               "", b["note"]]
+    if b["weights_used"] and b["composite_se"] is None:
+        lines.append("Composite SE is unknown because a contributing family has no SE estimate.")
     for fam, counts in b["quality"].items():
         if counts["n_unscorable"]:
             lines.append(f"- {fam}: {counts['n_unscorable']} unscorable item(s) excluded from the family score.")

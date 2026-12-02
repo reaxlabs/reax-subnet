@@ -31,7 +31,7 @@ SCORING_PINS = {
     "mean": "ae0b9cb71bee6c566a33f7c87fe3f9c54c57337d0dabf4c415257ad36fcae6d1",
     "sd": "ced13feba380ac02d1bdd9e53573a78b69ddf87662857ca4b4a42d78eaa8ceed",
     "family_summary": "efa0d1ce2b89f874b04f53a2b8522023c33475834b7b6e2dc1e983b8029647cc",
-    "weighted_aggregate": "2c010e043375d766c08474b1804ead9ba7ce18be311c0fb7ed66776d32b62b01",
+    "weighted_aggregate": "89967bd91f0fe5f3b2013c823853a070f1179f2d04c38de9804f38202c18441f",
 }
 
 
