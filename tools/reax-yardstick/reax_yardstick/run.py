@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-from . import __version__, hf_metrics, items as itemlib, provenance, scoring
+from . import __version__, diagnostics, hf_metrics, items as itemlib, provenance, scoring
 from .common import AA_COVERAGE, atomic_write_json, atomic_write_text, read_json, read_jsonl_tolerant
 from .readout import Client, answer_row
 
@@ -43,6 +43,9 @@ def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, time
             result.update(status="ok", response=answer_row(client, row, style))
         except Exception as e:  # noqa: BLE001 - recorded per row, like the preview
             result.update(status="error", error=str(e)[:500], exception=type(e).__name__)
+        result["prompt_token_lengths"] = client.prompt_token_lengths
+        if client.failure_kind:
+            result["failure_kind"] = client.failure_kind
         result.update(http_calls=client.calls, wall_seconds=round(time.monotonic() - t, 4))
         return result
 
@@ -130,6 +133,7 @@ def build_report(loaded, out_dir, model, revision, engine, loader_reports, items
         "families": provenance.item_set_hashes(loaded),
         "scored_families": provenance.item_set_hashes(scored),
     }}
+    body["diagnostics"] = diagnostics.build(loaded, loader_reports, out_dir, execution)
     body = _clean(body)
     atomic_write_json(Path(out_dir) / "yardstick.json", body)
     atomic_write_json(Path(out_dir) / "yardstick.items.json", items_by_family)

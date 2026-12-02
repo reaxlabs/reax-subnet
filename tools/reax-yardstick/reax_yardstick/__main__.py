@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import items as itemlib
 from . import run as runlib
-from . import provenance
+from . import provenance, symmetry
 from .common import atomic_write_json, canonical_json, read_json, sha256_text
 
 
@@ -31,6 +31,13 @@ def add_item_args(p):
     p.add_argument("--families", default=",".join(itemlib.FAMILIES), help="comma list; default four preview families, optional PV-OWN public dev set")
     p.add_argument("--hf-per-benchmark", type=positive_int, help="sample up to N case groups per PV-HF benchmark from the pinned TUNE roster")
     p.add_argument("--limit", type=int, default=0, help="at most N items per family (seeded, for a quick check)")
+
+
+def nonnegative_int(value):
+    value = int(value)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be nonnegative")
+    return value
 
 
 def positive_int(value):
@@ -96,12 +103,14 @@ def run_locked(a, repo, revision, out):
               "families": provenance.item_set_hashes(loaded)}
     atomic_write_json(meta_path, {**identity, **({"provenance": execution} if execution else {})})
 
-    def go(base_url):
+    def go(base_url, weight_quantization=None):
         nonlocal execution
         # A resume that makes no new model calls must preserve original acquisition details.
         if any(runlib.has_pending(fam, pairs, out, a.retry_errors) for fam, pairs in loaded.items()):
             observed = provenance.collect_engine(base_url, served, a.api_key, a.engine_version,
                                                  "bfloat16" if a.vllm else a.dtype, max_model_len, a.vllm)
+            if weight_quantization:
+                observed["weight_quantization"] = weight_quantization
             if execution is None and has_journals:
                 execution = provenance.unknown_run(identity["items_manifest_sha256"])
             execution = provenance.merge_capture(execution, observed)
@@ -112,8 +121,19 @@ def run_locked(a, repo, revision, out):
             print(runlib.run_family(fam, pairs, out, base_url, served, a.concurrency, a.timeout, a.api_key, a.retry_errors,
                                     progress=lambda s: print(s, file=sys.stderr)), file=sys.stderr)
 
+        if a.symmetry:
+            sym = out / "symmetry"
+            sizes = read_json(sym / "selected.json", {})
+            for fam, pairs in loaded.items():
+                style = "own" if fam == "PV-OWN" else itemlib.FAMILIES[fam]["style"]
+                probes = [(symmetry.permute(req, gold, style)[0], gold)
+                          for req, gold in symmetry.sample(pairs, a.symmetry)]
+                runlib.run_family(fam, probes, sym, base_url, served, a.concurrency, a.timeout, a.api_key, a.retry_errors)
+                sizes[fam] = a.symmetry
+                atomic_write_json(sym / "selected.json", sizes)
+
     if a.engine_url:
-        go(a.engine_url)
+        go(a.engine_url, a.weight_quantization)
     else:
         from . import serve
         mdir = serve.stage(repo, revision, out / "work", log=lambda s: print(s, file=sys.stderr))
@@ -123,7 +143,8 @@ def run_locked(a, repo, revision, out):
         engine.update(vllm_pin_expected=serve.VLLM_PIN, max_model_len=max_model_len)
         with serve.OwnedServer(cmd, out / "server", port) as srv:
             srv.wait_ready(a.load_timeout)
-            go(f"http://127.0.0.1:{port}")
+            config = read_json(Path(mdir) / "config.json", {})
+            go(f"http://127.0.0.1:{port}", provenance.weight_format(config))
     body = runlib.build_report(loaded, out, repo, revision, engine, reports, runlib.items_manifest_sha256(), execution)
     print((out / "summary.md").read_text())
     print(f"written: {out / 'yardstick.json'}", file=sys.stderr)
@@ -186,6 +207,9 @@ def main(argv=None):
     r.add_argument("--max-model-len", type=positive_int, help="context length (managed vLLM defaults to 16384)")
     r.add_argument("--engine-version", help="override version discovery for the server")
     r.add_argument("--dtype", help="dtype of an external vLLM server (managed vLLM uses bfloat16)")
+    r.add_argument("--weight-quantization", help="reported weight format of an external server, e.g. NVFP4 or INT4")
+    r.add_argument("--symmetry", type=nonnegative_int, default=0,
+                   help="re-ask up to N items per family with a deterministic option permutation (default off)")
     r.add_argument("--load-timeout", type=float, default=1800)
     r.add_argument("--served-model-name", default=None, help="model name the server expects (default: the repo id)")
     r.add_argument("--api-key", default="", help="bearer token for --engine-url, if your server needs one")

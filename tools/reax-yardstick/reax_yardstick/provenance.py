@@ -46,20 +46,39 @@ def _gpus(local):
     return gpu_info or [{"name": UNKNOWN, "uuid": UNKNOWN, "driver": UNKNOWN}]
 
 
+def weight_format(config):
+    quant = config.get("quantization_config") or {}
+    if not isinstance(quant, dict):
+        return None
+    parts = [str(quant[k]) for k in ("quant_method", "quant_algo", "format", "quant_type") if quant.get(k)]
+    bit_widths = [quant.get("bits")]
+    # Compressed-tensors stores bit widths separately for weights and activations.
+    for group in (quant.get("config_groups") or {}).values():
+        weights = group.get("weights") if isinstance(group, dict) else None
+        if isinstance(weights, dict):
+            bit_widths.append(weights.get("num_bits"))
+    parts.extend(f"{bits}-bit" for bits in sorted({b for b in bit_widths if type(b) is int}))
+    return " ".join(parts) or None
+
+
 def collect_engine(base_url, model, api_key, engine_version, dtype, max_model_len, managed):
     base = base_url.rstrip("/").removesuffix("/v1")
     local = urlsplit(base).hostname in ("localhost", "127.0.0.1", "::1")
     if not engine_version:
         version = _engine_get(base, "/version", api_key).get("version")
         engine_version = version if isinstance(version, str) else UNKNOWN
+    quant = None
     if max_model_len is None:
         models = _engine_get(base, "/v1/models", api_key).get("data") or []
-        max_model_len = next((row.get("max_model_len") for row in models
-                              if isinstance(row, dict) and row.get("id") == model), None)
+        served = next((row for row in models if isinstance(row, dict) and row.get("id") == model), {})
+        max_model_len = served.get("max_model_len")
+        dtype = dtype or served.get("dtype")
+        quant = weight_format(served) or served.get("quantization")
     return {
         "kit_commit": kit_commit(),
         "engine": {"name": "vLLM", "version": engine_version, "served_model": model},
         "dtype": dtype or UNKNOWN,
+        **({"weight_quantization": quant} if isinstance(quant, str) and quant else {}),
         "max_model_len": max_model_len if isinstance(max_model_len, int) else UNKNOWN,
         "gpus": _gpus(local),
         "gpu_scope": "local server host inventory" if local else "remote server",
@@ -101,6 +120,9 @@ def merge_capture(previous, current):
     for key in ("kit_commit", "dtype", "max_model_len", "gpu_scope", "python_version"):
         if any(c[key] != merged[key] for c in captures):
             merged[key] = "mixed"
+    formats = {c.get("weight_quantization", UNKNOWN) for c in captures}
+    if len(formats) > 1:
+        merged["weight_quantization"] = "mixed"
     merged["engine"] = {k:v if all(c["engine"][k] == v for c in captures) else "mixed"
                         for k,v in merged["engine"].items()}
     merged["gpus"] = [gpu for i,c in enumerate(captures) for gpu in c["gpus"]

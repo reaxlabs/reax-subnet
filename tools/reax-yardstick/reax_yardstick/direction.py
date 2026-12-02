@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from . import direction_refs as refs
-from . import items, provenance
+from . import diagnostics, items, provenance
 from .common import AA_COVERAGE, atomic_write_json, atomic_write_text, read_json
 from .public_profile import overall_level, unusually_high, upper_line
 
@@ -202,6 +202,7 @@ def make_report(run, rows, calibration, board, references, notes, cross_path, pa
     jev = jev_position(hf, public, params_b, architecture, cross_path)
     return {"schema_version":1, "model":run["model"], "revision":run.get("revision"),
             "provenance":run.get("provenance") or provenance.unknown_run(run.get("items_manifest_sha256")),
+            **({"diagnostics":run["diagnostics"]} if "diagnostics" in run else {}),
             **({"private_style":run["private_style"]} if "private_style" in run else {}),
             "families":{f:{"kind":"public-test", **run.get("families", {}).get(f,{})} for f in items.FAMILIES},
             "benchmarks":rows, "largest_gaps":gaps, "validation":calibration["full"]["validation"],
@@ -315,6 +316,8 @@ def md(report):
     lines.extend(["", "## Reference sources", ""])
     lines.extend(f"- {r['name']} · {r['source']}" for r in report["references"])
     lines.extend(f"- {name} · {pos['source']}" for name,pos in report["positions"].items() if pos.get("source"))
+    if "diagnostics" in report:
+        lines.extend(diagnostics.markdown(report["diagnostics"]))
     return "\n".join(lines)+"\n"
 
 

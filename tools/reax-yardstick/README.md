@@ -241,3 +241,40 @@ against a mock vLLM server (`tests/mock_server.py`), including a resume.
 ## Licence
 
 Our code is under Apache-2.0 ([LICENSE](LICENSE)). The items keep their own licences and terms: [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Diagnostics
+
+The `diagnostics` object in `yardstick.json` and `direction.json`, and the Diagnostics section of
+`direction.md`, are report-only. Calibration and coverage use the original requests. Run
+`python3 -m reax_yardstick direction --out RUN` after measuring to generate the direction reports.
+
+- **Option order.** Add `--symmetry 20` to a normal `run` command to re-ask up to 20 loaded items per
+  family. The default is off. A fixed seed selects items and shuffles each question. Opaque letter
+  codes can be reassigned to the shuffled descriptions. Semantic keys and score levels retain
+  their meaning. Questions with explicit positional descriptions such as “both of the above” stay
+  in their original order and are excluded from paired statistics. The public v5 dev set uses its native renderer and positional codes. The kit maps
+  probe answers back to the original options and reports the share of changed decisions and mean total
+  variation (half the sum of absolute probability differences). Both are question-weighted with
+  standard errors clustered by paired item. One paired item gives an unavailable SE. Check paired
+  versus sampled counts. Extra model calls are journaled under `RUN/symmetry/`; repeats and
+  `score` reuse this journal. Run both passes with the same model and serving settings.
+- **Calibration.** Each labeled question with a probability vector contributes once. ECE uses
+  15 equal-width top-confidence bins. Brier is the sum of squared errors across all classes, averaged
+  across questions (0–2). The signed gap is mean confidence minus accuracy. Positive means
+  overconfidence. Mean top probability on wrong answers shows confidence when a mistake occurs.
+  JevBench Capability averages Intelligence and Calibration. Its public methodology describes
+  versioned normalization and equating without a complete formula. The kit reports ECE and Brier
+  on their own scales. [JevBench methodology](https://benchmarkheaven.com/jev-models/methodology)
+- **Coverage.** Option counts include every loaded question. Token counts use the served chat
+  template via the existing `/tokenize` call, including the generation prompt. The report shows
+  how many lengths were observed and flags a served context limit below the longest measured prompt.
+  Legacy journals can lack token counts. Explicit truncation, context overflow, unsupported
+  requests, refusals and other errors are counted once per original request. A one-token completion
+  ending at its generation limit is normal for this readout. Unreported server-side truncation is
+  unobservable. HF DI counts abstention and unanswered requests as wrong. The full-denominator
+  diagnostic averages item accuracy over all selected requests, including missing and unloaded
+  items at zero. It applies no HF benchmark weighting or chance correction.
+- **Serving identity.** For an external server, supply its known `--dtype`, `--weight-quantization`
+  and `--max-model-len`. Managed runs inspect the staged weight configuration. The report flags a
+  known dtype different from BF16 or a below-eight-bit format in weight metadata or the served model
+  name. A model-name hint is labeled as such. Old or undisclosed formats can remain unknown.

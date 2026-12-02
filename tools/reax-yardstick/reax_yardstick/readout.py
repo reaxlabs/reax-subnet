@@ -110,6 +110,8 @@ class Client:
         self.model, self.timeout, self.api_key = model, timeout, api_key
         self.calls = 0
         self.labels_cache = {}
+        self.prompt_token_lengths = []
+        self.failure_kind = None
 
     def post(self, path, payload):
         headers = {'Content-Type': 'application/json'}
@@ -119,10 +121,31 @@ class Client:
         self.calls += 1
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as f:
-                return json.load(f)
+                result = json.load(f)
+                self.observe(path, payload, result)
+                return result
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors='replace')
             raise RuntimeError(f'HTTP {exc.code}: {detail[:500]}') from exc
+
+    def observe(self, path, payload, result):
+        """Collect only visible token counts and explicit failure signals from successful HTTP replies."""
+        if not isinstance(result, dict):
+            return
+        if path == '/tokenize' and 'messages' in payload and isinstance(result.get('tokens'), list):
+            self.prompt_token_lengths.append(len(result['tokens']))
+        removed = result.get('num_truncated_tokens')
+        if result.get('truncated') is True or (isinstance(removed, int) and removed > 0):
+            self.failure_kind = 'truncated'
+        if result.get('refusal'):
+            self.failure_kind = 'refused'
+        for choice in result.get('choices') or []:
+            if not isinstance(choice, dict):
+                continue
+            message = choice.get('message')
+            if (choice.get('finish_reason') in ('content_filter', 'refusal') or choice.get('refusal')
+                    or isinstance(message, dict) and message.get('refusal')):
+                self.failure_kind = 'refused'
 
 
 # ------------------------------------------------------------------------------------------------ fast readout
