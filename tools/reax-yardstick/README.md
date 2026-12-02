@@ -11,7 +11,7 @@ How to interpret your score
 * It is a **proxy on public items**. Official scores come from a separate run on **private items that rotate** every
   window (Rules 5.3). Your yardstick number tells you roughly where you stand. It does not predict your official score
   exactly, and a high yardstick number earns nothing on its own.
-* The public items are for orientation, not for memorising. A higher public score alone gives no assurance of a higher private score. Several sources ask that their items never be used for training (see [THIRD-PARTY.md](THIRD-PARTY.md)).
+* Use the public items to measure your model. A higher public score alone gives no assurance of a higher private score. Several sources ask that their items never be used for training (see [THIRD-PARTY.md](THIRD-PARTY.md)).
   If you train on any public data, declare it in your lineage record with its source and licence (Rules 4.8).
 * Everything runs on your own machine. Nothing is sent to us.
 
@@ -141,7 +141,7 @@ The example uses the fitted map on an entry in its training table. Item counts a
 
 - **Public scale.** The kit score averages the fraction of correct decisions per item. The sample public skill uses `100 × clip((metric − chance)/(1 − chance), 0, 1)` with a metric on 0–1 and HF's benchmark baseline. Where possible the kit reconstructs case-exact accuracy, macro-F1 or positive-class F1 (English A for iSarcasm). F1 uses represented labels and an item jackknife. Metrics requiring unavailable ranking, track or label details have no skill or gap estimate. Older runs can recover accuracy and case-exact comparisons from their item scores. An incomplete selected benchmark keeps its raw breakdown. Public reference columns give the HF public skill and the published private twin on the HF point scale.
 - **Largest gaps.** Across the pinned board, the kit fits each available private twin against its public skill. The expected Full contribution is `0.6069 × area weight × within-area share × (leader private − predicted private)`. A gold twin has 1.2 shares, other twins have one, and shares are normalised within each area. A positive contribution indicates a potential same-skill improvement if other skills stay fixed. New-domain gains are outside this calculation. A twin's approximate 95% prediction range includes its regression residual SD and propagated sampling uncertainty. The linear fit can extend beyond observed scores.
-- **Possible memorisation.** The warning fires when public skill exceeds the predicted private skill by more than two regression residual SDs. This heuristic can flag an ordinary public/private difficulty gap. A miner's actual private residual is unobserved. Use independently sourced items to investigate.
+- **Unusually high public scores.** The kit compares each public benchmark score with the score expected for your overall level. It measures that level as the mean of the 18 default public accuracy skills, leaving out the benchmark being checked. All remaining skills must be available. Each benchmark has its own linear fit on published HF scores. A flag appears only if the measured score minus two sampling SEs still exceeds the prediction by more than 2.5 residual SDs. The kit uses the same conservative SE floor as the score intervals. Published aggregates have no kit sampling margin. With each model held out of its fit, the check flagged 109 of 14,679 published scores (0.74%) and 2 of 1,260 scores among the top 30 by HF Full (0.16%). A flag identifies an unusual score. If it comes from training on this public test set, it will not carry to HF DI (HF scores a private twin).
 - **Position.** Eighteen public accuracy benchmarks available on the default roster predict HF Full. All 18 need a scored sample. The ridge fit beat a regression on their mean in leave-one-publisher-out validation (RMSE 3.89 versus 6.69). Nested selection over 346 entries from 173 publishers yielded RMSE 3.89 [3.38, 4.41]. Top-band Kendall τ-b was 0.31 [−0.28, 0.85] for the 13 entries within three points of the leader. Brackets on these diagnostics are 95% publisher-bootstrap intervals. Several features correlate, so the fitted coefficients are unsuitable as training priorities.
 - **Intervals and ranks.** The Full range combines the 95th percentile of absolute held-out error (8.54 points) with an approximate 1.96-SE sampling margin across independent benchmarks. To avoid a false zero at singleton or unanimous samples, sampling uncertainty uses at least `50 / sqrt(n)` raw percentage points before chance correction. Predictions have been validated on published public vectors. Empirical coverage on yardstick samples is unknown. The rank range inserts the score limits among all pinned Full scores, including endpoints tied at an equal score. HF also publishes tie groups with a 0.9-point threshold.
 
@@ -185,11 +185,12 @@ PV-OWN has weight zero in the composite. Each question uses the v5.1 renderer, i
 
 Both JSON reports record the acquisition kit commit, engine name and version, dtype, maximum model length, Python version, GPU names/UUIDs/drivers and hashes of the loaded and scored item sets. Managed vLLM records its launch settings. For an external server, `--engine-version`, `--dtype` and `--max-model-len` record known settings. Otherwise the kit queries `/version` and `/v1/models` for the available metadata. GPU discovery reports local host inventory on a loopback connection. Remote or undiscoverable hardware is `unknown`. Rescoring preserves acquisition metadata. A resume with different observed settings records each configuration. Older runs report unknown acquisition fields.
 
-To reproduce the published-score calibration and example with Python 3.10+ and the pinned inputs, run the following from the kit directory.
+To reproduce the published-score calibration, flag audit and examples with Python 3.10+ and the pinned inputs, run the following from the kit directory.
 
 ```bash
-python3 calibration/fit_direction.py --table hfdi-detail-table.csv --index hf-index.json
+python3 calibration/fit_direction.py --table hfdi-detail-table.csv --index hf-index.json --audit-dir audit
 python3 calibration/published_example.py --index hf-index.json --reax-index reax14-public-index.json --architecture dense --out example
+python3 calibration/published_example.py --model karpo-decision-31b --index hf-index.json --reax-index reax14-public-index.json --architecture dense --out example-karpo
 ```
 
 ## Separate public development roster

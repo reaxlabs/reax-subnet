@@ -7,8 +7,10 @@ from statistics import mean, stdev
 from . import direction_refs as refs
 from . import items, provenance
 from .common import AA_COVERAGE, atomic_write_json, atomic_write_text, read_json
+from .public_profile import overall_level, unusually_high, upper_line
 
-MEMORISATION = "public score above the private trend: possible memorisation; it will not carry to HF DI"
+PUBLIC_WARNING = ("unusually high public score for your overall level; if it comes from training on this public "
+                  "test set, it will not carry to HF DI (HF scores a private twin)")
 TOP_WARNING = ("Public-item estimates at the top are weak. On 96 open models the published HF Public "
                "and Full scores had Kendall τ = 0.48. Full includes private new-domain decisions.")
 SAMPLE_HINT = ("For more items, rerun with --hf-per-benchmark 100 --di-suite <suite> in a new --out directory. "
@@ -92,13 +94,20 @@ def aggregate_run(run, scores, calibration):
 
 def compare(rows, calibration, references):
     gaps = []
+    scores = {i: row["public"] for i, row in rows.items()}
     top = references[0]
     for i, row in rows.items():
         bench = calibration["benchmarks"].get(i, {})
         row.update(name=bench.get("name",i), hf_metric=bench.get("metric"), expected_private=None,
-                   impact=None, memorisation_warning=None,
+                   impact=None, public_upper_line=None, public_score_warning=None,
                    references={ref["id"]:ref.get("benchmarks", {}).get(i, {}) for ref in references})
         public, twin = row["public"], bench.get("twin")
+        level = overall_level(scores, calibration["public_level_features"], i)
+        if public is not None and level is not None and bench.get("public_profile") and row["sample_noise"] is not None:
+            line = upper_line(bench["public_profile"], level)
+            row["public_upper_line"] = line
+            if unusually_high(public, row["sample_noise"], line):
+                row["public_score_warning"] = PUBLIC_WARNING
         if public is None or twin is None:
             continue
         predicted = twin["intercept"] + twin["slope"]*public
@@ -106,8 +115,6 @@ def compare(rows, calibration, references):
         radius = 1.96 * math.hypot(sd, twin["slope"]*row["sample_noise"])
         bounds = [predicted-radius, predicted+radius]
         row["expected_private"] = {"estimate":predicted, "interval":bounds}
-        if public-predicted > 2*sd:
-            row["memorisation_warning"] = MEMORISATION
         leader = row["references"][top["id"]].get("private")
         w = bench.get("full_weight",0.)
         if leader is not None and w > 0:
@@ -187,7 +194,8 @@ def make_report(run, rows, calibration, board, references, notes, cross_path, pa
     gaps = compare(rows, calibration, references)
     hf = hf_prediction(rows, calibration["full"])
     if hf["available"]:
-        hf.update(position(hf["estimate"], hf["interval"], [r["full"] for r in board["entries"]]))
+        hf.update(position(hf["estimate"], hf["interval"], [r["full"] for r in board["entries"]],
+                           leader=references[0]["full"]))
     public = hf_prediction(rows, calibration["public"]) if published_public is None else {
         "available": True, "estimate": published_public, "interval": [published_public, published_public]}
     public["basis"] = "estimated from public skills" if published_public is None else "published HF aggregate"
@@ -221,11 +229,13 @@ def md(report):
     rows = report["benchmarks"]
     resolved = [rows[i] for i in report["largest_gaps"] if rows[i]["impact"]["interval"][0] > 0][:3]
     priorities = ", ".join(f"{r['name']} {estimate(r['impact'])}" for r in resolved)
-    flagged = [rows[i]["name"] for i in sorted(rows, key=int) if rows[i].get("memorisation_warning")]
+    flagged = [rows[i]["name"] for i in sorted(rows, key=int) if rows[i].get("public_score_warning")]
+    checked = sum(row.get("public_upper_line") is not None for row in rows.values())
+    flag_summary = ", ".join(flagged) if flagged else ("none" if checked else "unavailable")
     lines = [f"# Direction report · {report['model']}", "", "> **What to work on**  ",
              "> " + ("Largest resolved gaps in Full points: " + priorities if priorities
                      else "No measured gap stays above zero across its interval.") + "  ",
-             "> Possible memorisation: " + (", ".join(flagged) if flagged else "no flags") + ".  ",
+             f"> Unusually high public scores for your overall level: {flag_summary} ({checked} benchmarks checked).  ",
              "> " + PRIVATE_NOTE, "", "## Progress toward #1 on all three", "",
              "| Index | Score [interval] | Ordinal rank range | Gap to #1 [interval] |",
              "|---|---:|---:|---:|"]
@@ -284,12 +294,12 @@ def md(report):
         public_text = fmt(row["public"])
         if row.get("public_interval"):
             public_text += " " + span(row["public_interval"])
-        if row.get("memorisation_warning"):
-            evidence += " · "+row["memorisation_warning"]
+        if row.get("public_score_warning"):
+            evidence += " · "+row["public_score_warning"]
         lines.append(f"| {row['name']} ({i}) | public-test | {fmt(row['score'])} | {row['n'] if row['n'] is not None else '—'} "
                      f"| {fmt(row['se'])} | {public_text} | {estimate(row['expected_private'])} | "
                      +" | ".join(ref_text)+f" | {evidence} |")
-    lines.extend(["", "The public/private trend warning is a screening heuristic. Only HF measures the actual private twin.",
+    lines.extend(["", "The public-score check compares each benchmark with the level measured on the other public benchmarks. Only HF measures the actual private twin.",
                   "", "## Families", ""])
     for name,row in report["families"].items():
         score = f"{fmt(row['mean'])} ± {fmt(row.get('se'))} SE, n={row.get('n')}" if row.get("mean") is not None else "no item scores"

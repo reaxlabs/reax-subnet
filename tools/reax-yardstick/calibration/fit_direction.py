@@ -6,11 +6,15 @@ import json
 import math
 import random
 import statistics as stats
+import sys
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlparse
 
 KIT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KIT))
+from reax_yardstick.public_profile import overall_level, unusually_high, upper_line
+
 PIN = "f13d6558d413513be70926104220784c1b7e753f105062b806cee5b8cecf0699"
 AREAS = {
     "knowledge": (.2585, [25, 30, 31, 32, 33, 43, 44, 45, 57, 58, 28]),
@@ -153,11 +157,75 @@ def calibrate(rows, features, target):
                            "abs_error_q95": quantile([abs(e) for e in err], .95)}}
 
 
+def public_fit(points):
+    """OLS with intercept. Both axes are public skill points (0–100)."""
+    n = len(points)
+    mx = stats.fmean(x for x, _ in points)
+    my = stats.fmean(y for _, y in points)
+    slope = sum((x-mx)*(y-my) for x, y in points) / sum((x-mx)**2 for x, _ in points)
+    intercept = my - slope*mx
+    residual_sd = math.sqrt(sum((y-intercept-slope*x)**2 for x, y in points)/(n-2))
+    return {"slope": slope, "intercept": intercept, "residual_sd": residual_sd, "n": n}
+
+
+def public_profiles(rows, feature_ids, catalog, audit_dir):
+    scores = {r["engine"]: {i: 100*float(r["pub_"+i]) for i in catalog if r.get("pub_"+i)}
+              for r in rows}
+    checked = defaultdict(list)
+    for i, bench in catalog.items():
+        engines = [engine for engine, vector in scores.items() if i in vector]
+        if len(engines) < 3:
+            continue
+        points = [(overall_level(scores[e], feature_ids, i), scores[e][i]) for e in engines]
+        bench["public_profile"] = public_fit(points)
+        if audit_dir:
+            for j, (engine, (level, score)) in enumerate(zip(engines, points)):
+                # Hold out the model for both the predicted mean and the residual SD.
+                fit = public_fit(points[:j] + points[j+1:])
+                line = upper_line(fit, level)
+                checked[engine].append((i, level, score, line, unusually_high(score, 0., line)))
+    if audit_dir:
+        write_audit(audit_dir, rows, checked)
+
+
+def write_audit(folder, rows, checked):
+    folder.mkdir(parents=True, exist_ok=True)
+    order = [r["engine"] for r in sorted(rows, key=lambda r: (-float(r["full"]), r["engine"]))]
+    counts = {e: sum(cell[-1] for cell in checked[e]) for e in order}
+    ranked = sorted(order, key=lambda e: (-counts[e], e))
+    with (folder/"models.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["flag_count_rank", "engine", "full_rank", "eligible", "flagged", "benchmark_ids_flagged"])
+        for e in ranked:
+            ids = sorted((int(cell[0]) for cell in checked[e] if cell[-1]))
+            writer.writerow([1+sum(v > counts[e] for v in counts.values()), e, order.index(e)+1,
+                             len(checked[e]), counts[e], " ".join(map(str, ids))])
+    with (folder/"cells.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["engine", "benchmark_id", "overall_level", "public_score", "loo_upper_line", "flagged"])
+        for e in order:
+            for i, level, score, line, flag in sorted(checked[e], key=lambda c: int(c[0])):
+                writer.writerow([e, i, level, score, line, int(flag)])
+    with (folder/"rates.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["cohort", "models", "eligible", "flagged", "percent", "bootstrap95_low", "bootstrap95_high"])
+        rng = random.Random(742)
+        for label, engines in [("overall", order), ("top30_full", order[:30])]:
+            # Resample whole models to preserve within-model dependence across benchmarks.
+            def rate(sample):
+                return 100*sum(counts[e] for e in sample)/sum(len(checked[e]) for e in sample)
+            rates = [rate(rng.choices(engines, k=len(engines))) for _ in range(2000)]
+            writer.writerow([label, len(engines), sum(len(checked[e]) for e in engines),
+                             sum(counts[e] for e in engines), rate(engines),
+                             quantile(rates, .025), quantile(rates, .975)])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--table", type=Path, required=True)
     parser.add_argument("--index", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=KIT/"refs/hf-calibration.json")
+    parser.add_argument("--audit-dir", type=Path, help="write leave-one-model-out public flag tables")
     args = parser.parse_args()
     if hashlib.sha256(args.index.read_bytes()).hexdigest() != PIN:
         parser.error("index SHA-256 differs from the published calibration pin")
@@ -199,7 +267,8 @@ def main():
     default = {str(json.loads(s)["catalog_id"]) for s in (KIT/"items/di/index.jsonl").read_text().splitlines()}
     features = [i for i in sorted(default,key=int) if catalog[i].get("metric")=="accuracy"
                 and catalog[i].get("area") and all(r.get("pub_"+i) for r in rows)]
-    result = {"schema_version":1, "index_sha256":PIN, "table_sha256":hashlib.sha256(args.table.read_bytes()).hexdigest(),
+    public_profiles(rows, features, catalog, args.audit_dir)
+    result = {"public_level_features":features, "schema_version":1, "index_sha256":PIN, "table_sha256":hashlib.sha256(args.table.read_bytes()).hexdigest(),
               "benchmarks":catalog, "full":calibrate(rows,features,"full"),
               "public":calibrate(rows,features,"pub")}
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False)+"\n")

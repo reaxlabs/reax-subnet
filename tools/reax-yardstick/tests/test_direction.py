@@ -19,9 +19,11 @@ VALIDATION = {"n": 20, "providers": 10, "top_n": 5, "top_cut": 75., "nested_lopo
               "abs_error_q95": 2.}
 CAL = {"index_sha256": "synthetic", "full": {"intercept": 50., "weights": {"25": .25, "28": .2},
                                               "validation": VALIDATION}, "benchmarks": {}}
+CAL["public_level_features"] = ["25", "28"]
 CAL["public"] = CAL["full"]
 for bid, weight in [("25", .2), ("28", .1)]:
     CAL["benchmarks"][bid] = {"name": "Benchmark "+bid, "chance": .25, "metric": "accuracy",
+                               "public_profile":{"slope":1., "intercept":0., "residual_sd":4.},
                                "full_weight":weight, "twin":{"slope":.1, "intercept":30., "residual_sd":2.}}
 
 
@@ -69,9 +71,9 @@ class TestDirection(unittest.TestCase):
         self.assertIsNone(a["se"])
         self.assertTrue(a["indicative_only"])
         self.assertFalse(b["indicative_only"])
-        self.assertIsNone(a["memorisation_warning"])
-        self.assertIn(direction.MEMORISATION,markdown)
-        self.assertEqual(b["memorisation_warning"],direction.MEMORISATION)
+        self.assertIsNone(a["public_score_warning"])
+        self.assertIn(direction.PUBLIC_WARNING,markdown)
+        self.assertEqual(b["public_score_warning"],direction.PUBLIC_WARNING)
         for obj in [a["impact"], b["expected_private"], result["positions"]["HF DI Full"],
                     result["positions"]["HF DI Full"]["gap_to_leader"]]:
             self.assertLess(obj["interval"][0],obj["estimate"])
@@ -80,6 +82,19 @@ class TestDirection(unittest.TestCase):
         self.assertTrue(all(f["kind"]=="public-test" for f in result["families"].values()))
         self.assertEqual(b["kind"],"public-test")
         self.assertEqual(result["provenance"]["engine"]["version"],"unknown")
+
+    def test_public_check_excludes_target_and_respects_sampling_margin(self):
+        def check(scores, noise=0.):
+            rows = {i: {"public": score, "sample_noise": noise} for i, score in scores.items()}
+            direction.compare(rows, CAL, [{"id": "leader"}])
+            return rows["28"]["public_upper_line"], rows["28"]["public_score_warning"]
+
+        self.assertEqual(check({"25": 86., "28": 87.}), (96., None))  # typical top model
+        self.assertEqual(check({"25": 70., "28": 90.}, 4.), (80., direction.PUBLIC_WARNING))
+        self.assertEqual(check({"25": 70., "28": 90.}, 5.), (80., None))  # exactly on the line
+        self.assertEqual(check({"25": 70., "28": 80.}), (80., None))
+        self.assertEqual(check({"25": None, "28": 100.}), (None, None))
+        self.assertEqual(check({"28": 100.}), (None, None))
 
     def test_incomplete_sample_shows_measured_score_and_withholds_estimate(self):
         self.run["loader"]["PV-HF"]["benchmark_ids"]["failed"] = "25"
