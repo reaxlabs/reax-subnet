@@ -109,6 +109,81 @@ it with `--hle` (needs `pyarrow`). Alternatively, pass `--hle hub` with the `dat
 yardstick rebuilds our 509 items from the HLE rows: the question without its answer list, the lettered options, and one
 decline option ("I don't know" or "It would be best to consult a human expert") as the next letter. It checks each item's hash.
 
+## Direction report
+
+After a run, read the estimated distance to each index leader and the benchmarks that contribute most to the HF gap.
+
+```bash
+python3 -m reax_yardstick direction --out yardstick-runs/my-run
+```
+
+The command writes `direction.md` and `direction.json`. Add `--json` for JSON on stdout. All four kit families use **public-test** items. The report has a row for each measured PV-HF benchmark, with the mean item score, count and standard error. Below 30 items it says **indicative only**. A singleton has no estimable item SE. An unavailable comparison appears as a dash.
+
+For a larger sample, use the same local rebuilt DI suite with a new run directory. The opt-in sample draws up to N distinct case groups per benchmark from the pinned TUNE roster, with one request per group. Seeded SHA-256 ordering fixes both choices. Some benchmarks have fewer than N groups. The original filenames and row hashes must match. A simultaneous `--limit` caps the selected items per family. An expanded run uses a different PV-HF roster and yields a development composite.
+
+```bash
+python3 -m reax_yardstick run --model org/model@revision --engine-url http://127.0.0.1:8000 \
+    --families PV-HF --di-suite /path/to/di-suite --hf-per-benchmark 100 --out expanded
+python3 -m reax_yardstick direction --out expanded
+```
+
+### Reading the numbers
+
+This example uses Sieve-31B-v3's **published public benchmark scores** as input. The first line is an estimated score with its range. The second gives the contribution if its VAST private twin reached the pinned leader's score.
+
+```text
+HF DI Full       69.59 [61.05, 78.13]    ordinal rank 1–76
+VAST             +0.83 [+0.07, +1.60]    estimated Full points
+AA DI            not available
+JevBench         not available
+```
+
+The example uses the fitted map on an entry in its training table. Item counts and SEs are unavailable for this illustration. Real runs add sampling uncertainty. Public-item estimates at the top are weak. On a panel of 96 open models, Public versus Full Kendall τ was 0.48.
+
+- **Public scale.** The kit score averages the fraction of correct decisions per item. The sample public skill uses `100 × clip((metric − chance)/(1 − chance), 0, 1)` with a metric on 0–1 and HF's benchmark baseline. Where possible the kit reconstructs case-exact accuracy, macro-F1 or positive-class F1 (English A for iSarcasm). F1 uses represented labels and an item jackknife. Metrics requiring unavailable ranking, track or label details have no skill or gap estimate. Older runs can recover accuracy and case-exact comparisons from their item scores. An incomplete selected benchmark keeps its raw breakdown. Public reference columns give the HF public skill and the published private twin on the HF point scale.
+- **Largest gaps.** Across the pinned board, the kit fits each available private twin against its public skill. The expected Full contribution is `0.6069 × area weight × within-area share × (leader private − predicted private)`. A gold twin has 1.2 shares, other twins have one, and shares are normalised within each area. A positive contribution indicates a potential same-skill improvement if other skills stay fixed. New-domain gains are outside this calculation. A twin's approximate 95% prediction range includes its regression residual SD and propagated sampling uncertainty. The linear fit can extend beyond observed scores.
+- **Possible memorisation.** The warning fires when public skill exceeds the predicted private skill by more than two regression residual SDs. This heuristic can flag an ordinary public/private difficulty gap. A miner's actual private residual is unobserved. Use independently sourced items to investigate.
+- **Position.** Eighteen public accuracy benchmarks available on the default roster predict HF Full. All 18 need a scored sample. The ridge fit beat a regression on their mean in leave-one-publisher-out validation (RMSE 3.89 versus 6.69). Nested selection over 346 entries from 173 publishers yielded RMSE 3.89 [3.38, 4.41]. Top-band Kendall τ-b was 0.31 [−0.28, 0.85] for the 13 entries within three points of the leader. Brackets on these diagnostics are 95% publisher-bootstrap intervals. Several features correlate, so the fitted coefficients are unsuitable as training priorities.
+- **Intervals and ranks.** The Full range combines the 95th percentile of absolute held-out error (8.54 points) with an approximate 1.96-SE sampling margin across independent benchmarks. To avoid a false zero at singleton or unanimous samples, sampling uncertainty uses at least `50 / sqrt(n)` raw percentage points before chance correction. Predictions have been validated on published public vectors. Empirical coverage on yardstick samples is unknown. The rank range inserts the score limits among all pinned Full scores, including endpoints tied at an equal score. HF also publishes tie groups with a 0.9-point threshold.
+
+### References and offline use
+
+By default the kit downloads two aggregate files, verifies their SHA-256 on every read and caches them under `${XDG_CACHE_HOME:-~/.cache}/reax-yardstick/`. A mismatch stops the command. The HF Space supplies the #1 entry and its twins. The public evidence linked by the REAX 1.4 model card supplies that model's public skills. It supplies no private twins. [Pinned HF index](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/43c7f9b760d06fce7194575017c97ad8373b5e98/data/index.json) · [REAX 1.4 model card](https://huggingface.co/decisionmodels/REAX-1.4) · [Pinned REAX public run](https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/blob/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json)
+
+Pass `--refs refs.json` to add explicit references or read local copies. Paths are relative to that file. Omit `hf_index` and `reax_index` to use the verified downloads. `hf_engines` selects extra entries by exact engine ID. Custom benchmark values use HF points and require a source.
+
+```json
+{
+  "schema_version": 1,
+  "hf_index": "hf-index.json",
+  "reax_index": "reax14-public-index.json",
+  "hf_engines": ["sieve-31b-v3"],
+  "references": []
+}
+```
+
+A self-contained `leaderboard` override provides `source`, `entries` (id, name, full) and `top_benchmarks` (benchmark ID to public/private points for the highest Full entry). In this mode the file supplies all references, and no downloads occur. The offline fixture shows the format. [Synthetic references](tests/fixtures/direction-refs.json)
+
+The shipped `refs/crossindex.json` is a placeholder. An omitted index or missing file prints **not available**. To enable the published-score maps, install the calibration artifact `cross_index_maps.json` at that path. Schema version 1 uses a `models` object. Direction reads `aa_historical/hf_full` and `jevbench_open_broad/hf_full`. Each entry supplies:
+
+- `features: ["full"]`, `coefficients.full` and `intercept` for the affine fit.
+- `error.residual_quantiles.p025` and `p975` for signed held-out residuals (actual minus predicted). These expand the lower and upper transformed HF endpoints.
+- `feature_training_min.full` and `feature_training_max.full` for flagging extrapolation.
+- `source_status`, `rank_board`, `rank_note` and `rank_reference_scores` for the target edition, eligibility and score distribution.
+
+The AA map describes the historical decision-model snapshot in its source label. JevBench uses its eligible open capability board and assumes that the entrant meets the cost and latency caps. Its range describes a transfer across different draws. Neither cross-index range has a prospective coverage guarantee.
+
+### Reproducing a result
+
+Both JSON reports record the acquisition kit commit, engine name and version, dtype, maximum model length, Python version, GPU names/UUIDs/drivers and hashes of the loaded and scored item sets. Managed vLLM records its launch settings. For an external server, `--engine-version`, `--dtype` and `--max-model-len` record known settings. Otherwise the kit queries `/version` and `/v1/models` for the available metadata. GPU discovery reports local host inventory on a loopback connection. Remote or undiscoverable hardware is `unknown`. Rescoring preserves acquisition metadata. A resume with different observed settings records each configuration. Older runs report unknown acquisition fields.
+
+To reproduce the published-score calibration and example with Python 3.10+ and the pinned inputs, run the following from the kit directory.
+
+```bash
+python3 calibration/fit_direction.py --table hfdi-detail-table.csv --index hf-index.json
+python3 calibration/published_example.py --index hf-index.json --reax-index reax14-public-index.json --out example
+```
+
 ## Separate public development roster
 
 The [TUNE development panel](tune/README.md) provides IDs and hashes for 10,484 requests from 43 benchmarks

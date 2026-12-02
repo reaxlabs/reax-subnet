@@ -7,13 +7,19 @@ import os
 import time
 from pathlib import Path
 
-from . import __version__, items as itemlib, scoring
+from . import __version__, hf_metrics, items as itemlib, provenance, scoring
 from .common import atomic_write_json, atomic_write_text, read_json, read_jsonl_tolerant
 from .readout import Client, answer_row
 
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def has_pending(fam, pairs, out_dir, retry_errors):
+    rows = read_jsonl_tolerant(Path(out_dir) / fam / "results.jsonl")
+    done = {r["run_id"] for r in rows if r.get("status") == "ok" or not retry_errors}
+    return any(g["id"] not in done for _, g in pairs)
 
 
 def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, timeout=120, api_key="", retry_errors=False, progress=None):
@@ -79,7 +85,7 @@ def _clean(x):
     return x
 
 
-def build_report(loaded, out_dir, model, revision, engine, loader_reports, items_manifest_sha256):
+def build_report(loaded, out_dir, model, revision, engine, loader_reports, items_manifest_sha256, execution=None):
     fam_stats, items_by_family, quality = {}, {}, {}
     for fam, pairs in loaded.items():
         res, summ = score_family(pairs, out_dir, fam)
@@ -92,16 +98,30 @@ def build_report(loaded, out_dir, model, revision, engine, loader_reports, items
     aa = scoring.weighted_aggregate(fam_stats, {f: 1.0 for f in aa_fams})
     complete = all(len(loaded.get(f, [])) == loader_reports.get(f, {}).get("indexed", -1) and quality.get(f, {}).get("n_error", 1) == 0
                    and quality.get(f, {}).get("n_missing", 1) == 0 for f in itemlib.FAMILIES)
+    execution = execution or provenance.unknown_run(items_manifest_sha256)
     body = {
         "kit": "reax-yardstick", "kit_version": __version__, "created_utc": utc_now(),
         "model": model, "revision": revision, "engine": engine,
-        "items_manifest_sha256": items_manifest_sha256,
+        "items_manifest_sha256": items_manifest_sha256, "provenance": execution,
         "families": fam_stats, "quality": quality, "loader": loader_reports,
         "composite": agg["mean"], "composite_se": agg["se"], "weights_declared": itemlib.WEIGHTS, "weights_used": agg["weights_used"],
         "hf_public": fam_stats.get("PV-HF", {}).get("mean"), "aa_public": aa["mean"],
         "complete": complete,
         "note": "Proxy on public items, read like the REAX preview. Official scores use rotating private items.",
     }
+    if "PV-HF" in loaded:
+        mapping = loader_reports["PV-HF"].get("benchmark_ids", {})
+        journals = latest_rows(read_jsonl_tolerant(Path(out_dir) / "PV-HF/results.jsonl"))
+        body["hf_sample_metrics"] = hf_metrics.f1_metrics(loaded["PV-HF"], journals, mapping, loader_reports["PV-HF"].get("tracks", {}))
+    if loader_reports.get("PV-HF", {}).get("source") == "expanded public TUNE roster":
+        body["note"] += " PV-HF uses a separate TUNE development sample; its composite is outside the preview roster."
+    scored = {fam: [(rq, gold) for rq, gold in pairs if gold["id"] in items_by_family[fam]]
+              for fam, pairs in loaded.items()}
+    body["provenance"] = {**execution, "item_set_hashes": {
+        "manifest_sha256": items_manifest_sha256,
+        "families": provenance.item_set_hashes(loaded),
+        "scored_families": provenance.item_set_hashes(scored),
+    }}
     body = _clean(body)
     atomic_write_json(Path(out_dir) / "yardstick.json", body)
     atomic_write_json(Path(out_dir) / "yardstick.items.json", items_by_family)
@@ -136,13 +156,18 @@ def summary_text(b):
     return "\n".join(lines) + "\n"
 
 
-def load_all(families, di_suite, hle_source, limit, items_dir=itemlib.ITEMS_DIR):
+def load_all(families, di_suite, hle_source, limit, items_dir=itemlib.ITEMS_DIR, hf_sample=None):
     loaded, reports = {}, {}
     for fam in families:
-        ids = [r["id"] for r in itemlib.load_index(fam, items_dir)]
-        wanted = set(itemlib.subsample(sorted(ids), limit))
-        pairs, rep = itemlib.load_family(fam, wanted, di_suite=di_suite, hle_source=hle_source, items_dir=items_dir)
-        rep["indexed"] = len(wanted)
+        if fam == "PV-HF" and hf_sample is not None:
+            wanted = itemlib.subsample(sorted(hf_sample), limit)
+            pairs, rep = itemlib.load_di_sample({rid: hf_sample[rid] for rid in wanted}, di_suite)
+            rep["source"] = "expanded public TUNE roster"
+        else:
+            ids = [r["id"] for r in itemlib.load_index(fam, items_dir)]
+            wanted = set(itemlib.subsample(sorted(ids), limit))
+            pairs, rep = itemlib.load_family(fam, wanted, di_suite=di_suite, hle_source=hle_source, items_dir=items_dir)
+            rep["indexed"] = len(wanted)
         reports[fam] = rep
         if pairs:
             loaded[fam] = pairs

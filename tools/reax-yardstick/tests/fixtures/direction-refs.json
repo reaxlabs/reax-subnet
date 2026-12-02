@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "leaderboard": {
+    "source": "synthetic HF fixture",
+    "entries": [
+      {"id": "a", "name": "Synthetic leader", "full": 78},
+      {"id": "b", "name": "Synthetic runner-up", "full": 65}
+    ],
+    "top_benchmarks": {
+      "25": {"public": 90, "private": 95},
+      "28": {"public": 80, "private": 85}
+    }
+  },
+  "references": [
+    {"id": "reax-1.4", "name": "Synthetic REAX 1.4", "source": "synthetic public-only fixture",
+     "benchmarks": {"25": {"public": 85, "private": null}}}
+  ]
+}

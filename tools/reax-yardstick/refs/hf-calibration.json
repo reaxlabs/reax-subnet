@@ -1,0 +1,635 @@
+{
+  "benchmarks": {
+    "1": {
+      "area": "tools",
+      "chance": 0.2592,
+      "full_weight": 0.024653626666666664,
+      "gold": true,
+      "metric": "case exact accuracy",
+      "name": "BFCL",
+      "twin": {
+        "intercept": -9.156794974004654,
+        "n": 346,
+        "residual_sd": 6.477460872591582,
+        "slope": 1.037810655100928
+      }
+    },
+    "10": {
+      "chance": 0.399,
+      "metric": "macro-F1",
+      "name": "SGD"
+    },
+    "11": {
+      "area": "language",
+      "chance": 0.3085,
+      "full_weight": 0.0,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "ContractNLI"
+    },
+    "12": {
+      "area": "language",
+      "chance": 0.3324,
+      "full_weight": 0.02241195,
+      "gold": true,
+      "metric": "macro-F1",
+      "name": "ANLI",
+      "twin": {
+        "intercept": 13.828801664974684,
+        "n": 346,
+        "residual_sd": 8.964907056746195,
+        "slope": 0.5903817647374314
+      }
+    },
+    "13": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "Boxoban"
+    },
+    "15": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "RTFM"
+    },
+    "16": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "ScienceWorld"
+    },
+    "17": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "Hanabi"
+    },
+    "19": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "Codenames"
+    },
+    "2": {
+      "area": "tools",
+      "chance": 0.1341,
+      "full_weight": 0.020544688888888888,
+      "gold": false,
+      "metric": "nDCG@10",
+      "name": "ToolRet",
+      "twin": {
+        "intercept": 5.158143488752913,
+        "n": 346,
+        "residual_sd": 4.886498619003854,
+        "slope": 1.032925619070767
+      }
+    },
+    "20": {
+      "area": "arts",
+      "chance": 0.5,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "BPoMP",
+      "twin": {
+        "intercept": 8.005049469227416,
+        "n": 346,
+        "residual_sd": 7.365826194548089,
+        "slope": 0.9254866159613397
+      }
+    },
+    "21": {
+      "area": "arts",
+      "chance": 0.5,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "Humicroedit",
+      "twin": {
+        "intercept": -0.7871424743117075,
+        "n": 346,
+        "residual_sd": 9.22220207354504,
+        "slope": 1.0839146612445325
+      }
+    },
+    "22": {
+      "area": "arts",
+      "chance": 0.0078,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "POP909",
+      "twin": {
+        "intercept": 2.7391332356626172,
+        "n": 346,
+        "residual_sd": 5.251872812316946,
+        "slope": 0.7535737547857351
+      }
+    },
+    "23": {
+      "area": "arts",
+      "chance": 0.5,
+      "full_weight": 0.0,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "cfcolor"
+    },
+    "24": {
+      "chance": 0.25,
+      "metric": "accuracy",
+      "name": "MMLU"
+    },
+    "25": {
+      "area": "knowledge",
+      "chance": 0.25,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "GPQA Diamond",
+      "twin": {
+        "intercept": 0.24303320644851922,
+        "n": 346,
+        "residual_sd": 8.003588205045695,
+        "slope": 0.8526732743933199
+      }
+    },
+    "26": {
+      "chance": 0.2502,
+      "metric": "accuracy",
+      "name": "ARC-Easy"
+    },
+    "27": {
+      "chance": 0.2502,
+      "metric": "accuracy",
+      "name": "ARC-Challenge"
+    },
+    "28": {
+      "area": "knowledge",
+      "chance": 0.5,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "WinoGrande",
+      "twin": {
+        "intercept": 5.8228473118334065,
+        "n": 346,
+        "residual_sd": 10.968636474258576,
+        "slope": 0.6699394377573828
+      }
+    },
+    "29": {
+      "area": "language",
+      "chance": 0.25,
+      "full_weight": 0.02241195,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "HellaSwag",
+      "twin": {
+        "intercept": -3.731468176397456,
+        "n": 346,
+        "residual_sd": 10.746734417094567,
+        "slope": 1.02866336043065
+      }
+    },
+    "3": {
+      "area": "tools",
+      "chance": 0.0189,
+      "full_weight": 0.024653626666666664,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "API-Bank",
+      "twin": {
+        "intercept": -5.385546569888717,
+        "n": 346,
+        "residual_sd": 9.35967406858268,
+        "slope": 1.0520535807282223
+      }
+    },
+    "30": {
+      "area": "knowledge",
+      "chance": 0.175,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "GSM8K",
+      "twin": {
+        "intercept": 11.318705159047028,
+        "n": 346,
+        "residual_sd": 8.213289394074621,
+        "slope": 0.8720244792907864
+      }
+    },
+    "31": {
+      "area": "knowledge",
+      "chance": 0.0819,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "ChessBench",
+      "twin": {
+        "intercept": 2.3863395205651106,
+        "n": 346,
+        "residual_sd": 2.5438875828517644,
+        "slope": 0.3731745214579906
+      }
+    },
+    "32": {
+      "area": "knowledge",
+      "chance": 0.371,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "MuSR",
+      "twin": {
+        "intercept": -6.777381732485072,
+        "n": 346,
+        "residual_sd": 12.08063707124555,
+        "slope": 0.6916641559518822
+      }
+    },
+    "33": {
+      "area": "knowledge",
+      "chance": 0.0131,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "case exact accuracy",
+      "name": "SATA-Bench",
+      "twin": {
+        "intercept": 1.287891025311282,
+        "n": 346,
+        "residual_sd": 8.979427523179986,
+        "slope": 0.83482005940303
+      }
+    },
+    "34": {
+      "name": "SimpleBench"
+    },
+    "36": {
+      "area": "retrieval",
+      "chance": 0.116,
+      "full_weight": 0.02209116,
+      "gold": true,
+      "metric": "nDCG@10",
+      "name": "BRIGHT",
+      "twin": {
+        "intercept": 4.085306535613231,
+        "n": 346,
+        "residual_sd": 4.153744499355488,
+        "slope": 0.8444974956358355
+      }
+    },
+    "37": {
+      "area": "retrieval",
+      "chance": 0.2027,
+      "full_weight": 0.0184093,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "Amazon ESCI",
+      "twin": {
+        "intercept": 1.8845735821608045,
+        "n": 346,
+        "residual_sd": 8.11897922755412,
+        "slope": 1.1129349019073187
+      }
+    },
+    "38": {
+      "area": "language",
+      "chance": 0.031,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "per-review F1",
+      "name": "ACOS",
+      "twin": {
+        "intercept": 5.800796941644272,
+        "n": 346,
+        "residual_sd": 6.431715899096835,
+        "slope": 1.1905717116329007
+      }
+    },
+    "39": {
+      "area": "language",
+      "chance": 0.3201,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "FinEntity",
+      "twin": {
+        "intercept": 12.806219262359058,
+        "n": 346,
+        "residual_sd": 8.934255931450544,
+        "slope": 0.4833319261492258
+      }
+    },
+    "4": {
+      "area": "retrieval",
+      "chance": 0.0127,
+      "full_weight": 0.02209116,
+      "gold": true,
+      "metric": "macro-F1",
+      "name": "BANKING77",
+      "twin": {
+        "intercept": 5.77665898853374,
+        "n": 346,
+        "residual_sd": 10.499553497500884,
+        "slope": 0.8781422492467327
+      }
+    },
+    "40": {
+      "area": "language",
+      "chance": 0.2227,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "Sarcasm F1 \u00b7 track A, English",
+      "name": "iSarcasmEval",
+      "twin": {
+        "intercept": -2.2139637959962997,
+        "n": 346,
+        "residual_sd": 7.244469184600261,
+        "slope": 1.0277769196862625
+      }
+    },
+    "41": {
+      "area": "language",
+      "chance": 0.3333,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "VAST",
+      "twin": {
+        "intercept": 15.16710021575293,
+        "n": 346,
+        "residual_sd": 20.973739465581115,
+        "slope": 0.3217840029856582
+      }
+    },
+    "42": {
+      "area": "language",
+      "chance": 0.486,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "NLI4CT",
+      "twin": {
+        "intercept": -4.143045445108122,
+        "n": 346,
+        "residual_sd": 14.011659843502233,
+        "slope": 1.285040628550793
+      }
+    },
+    "43": {
+      "area": "knowledge",
+      "chance": 0.3697,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "CRUXEval",
+      "twin": {
+        "intercept": 18.495983368411515,
+        "n": 346,
+        "residual_sd": 13.849879824255485,
+        "slope": 0.5156982773331545
+      }
+    },
+    "44": {
+      "area": "knowledge",
+      "chance": 0.5,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "CLadder",
+      "twin": {
+        "intercept": 6.618393917475295,
+        "n": 346,
+        "residual_sd": 5.9905238416905355,
+        "slope": 0.83670187449917
+      }
+    },
+    "45": {
+      "area": "knowledge",
+      "chance": 0.1641,
+      "full_weight": 0.0,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "HLE"
+    },
+    "5": {
+      "area": "retrieval",
+      "chance": 0.006,
+      "full_weight": 0.02209116,
+      "gold": true,
+      "metric": "macro-F1",
+      "name": "CLINC150",
+      "twin": {
+        "intercept": -5.654537989803785,
+        "n": 346,
+        "residual_sd": 10.49059382208699,
+        "slope": 0.8475878794072835
+      }
+    },
+    "50": {
+      "area": "arts",
+      "chance": 0.311,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "Habermas",
+      "twin": {
+        "intercept": 15.642022947032027,
+        "n": 346,
+        "residual_sd": 6.2074316650810015,
+        "slope": 0.2023129240286818
+      }
+    },
+    "51": {
+      "chance": 0.25,
+      "metric": "accuracy",
+      "name": "OpenBookQA"
+    },
+    "52": {
+      "chance": 0.2,
+      "metric": "accuracy",
+      "name": "CommonsenseQA"
+    },
+    "53": {
+      "chance": null,
+      "metric": "accuracy",
+      "name": "Support tickets"
+    },
+    "54": {
+      "chance": 0.5,
+      "metric": "accuracy",
+      "name": "Phishing gradient"
+    },
+    "55": {
+      "chance": 0.5,
+      "metric": "accuracy",
+      "name": "Email spam"
+    },
+    "56": {
+      "area": "retrieval",
+      "chance": 0.5,
+      "full_weight": 0.0184093,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "PhishNChips",
+      "twin": {
+        "intercept": 12.14590590297378,
+        "n": 346,
+        "residual_sd": 17.77106559287933,
+        "slope": 0.6001187359748122
+      }
+    },
+    "57": {
+      "area": "knowledge",
+      "chance": 0.1109,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "MMLU-Pro",
+      "twin": {
+        "intercept": 3.306106819895817,
+        "n": 343,
+        "residual_sd": 9.616392768218223,
+        "slope": 0.7231875728030708
+      }
+    },
+    "58": {
+      "area": "knowledge",
+      "chance": 0.3101,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "BBH",
+      "twin": {
+        "intercept": -4.597825858985551,
+        "n": 346,
+        "residual_sd": 5.6382003952804,
+        "slope": 0.3916018776293121
+      }
+    },
+    "59": {
+      "area": "language",
+      "chance": 0.5177,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "F1 on hallucinated class",
+      "name": "RAGTruth",
+      "twin": {
+        "intercept": -0.08776717302590598,
+        "n": 346,
+        "residual_sd": 8.36041935741644,
+        "slope": 0.49157867029633345
+      }
+    },
+    "6": {
+      "chance": 0.5735,
+      "metric": "selected quality (quality objective)",
+      "name": "RouterBench"
+    },
+    "61": {
+      "area": "retrieval",
+      "chance": 0.5,
+      "full_weight": 0.0184093,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "HoVer",
+      "twin": {
+        "intercept": 12.023687967519663,
+        "n": 346,
+        "residual_sd": 7.798610011588593,
+        "slope": 0.7083121551241698
+      }
+    },
+    "62": {
+      "area": "tools",
+      "chance": 0.25,
+      "full_weight": 0.020544688888888888,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "When2Call",
+      "twin": {
+        "intercept": 9.546213028661953,
+        "n": 346,
+        "residual_sd": 8.99321899939947,
+        "slope": 0.6057094277687974
+      }
+    },
+    "64": {
+      "area": "arts",
+      "chance": 0.2,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "New Yorker",
+      "twin": {
+        "intercept": -1.054455904906689,
+        "n": 346,
+        "residual_sd": 4.397707328296445,
+        "slope": 1.0338486930282176
+      }
+    },
+    "7": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "MiniWoB++"
+    },
+    "9": {
+      "area": "tools",
+      "chance": 0,
+      "full_weight": 0.020544688888888888,
+      "gold": false,
+      "metric": "case exact accuracy",
+      "name": "Home appliances",
+      "twin": {
+        "intercept": -0.14510051869969942,
+        "n": 346,
+        "residual_sd": 10.522583442133786,
+        "slope": 0.834422021420949
+      }
+    }
+  },
+  "full": {
+    "form": "ridge",
+    "intercept": 5.008285262064703,
+    "validation": {
+      "abs_error_q95": 8.542778346814437,
+      "candidate_lopo_rmse": {
+        "ridge": 3.887040730641207,
+        "simple": 6.690919428437268
+      },
+      "n": 346,
+      "nested_lopo_rmse": 3.887040730641207,
+      "providers": 173,
+      "rmse_bootstrap95": [
+        3.3780058110193423,
+        4.414779835358654
+      ],
+      "top_cut": 70.86,
+      "top_kendall_b": 0.3076923076923077,
+      "top_kendall_bootstrap95": [
+        -0.2786885245901639,
+        0.8461538461538461
+      ],
+      "top_n": 13
+    },
+    "weights": {
+      "20": 0.026679308885992604,
+      "21": 0.0245569524353923,
+      "23": 0.0727357755168112,
+      "25": 0.15076283588334036,
+      "28": 0.04063713860696268,
+      "29": 0.041978118827721754,
+      "30": 0.08471639804478506,
+      "32": 0.037251062314724644,
+      "43": 0.06443205406396625,
+      "44": 0.008481010753571955,
+      "45": -0.32620284307816605,
+      "50": -0.10965359119499733,
+      "56": 0.013577158968311059,
+      "57": 0.16239257822840553,
+      "58": 0.08970008070539208,
+      "61": 0.000671664459314214,
+      "62": 0.00942533905978734,
+      "64": 0.14189531306105713
+    }
+  },
+  "index_sha256": "f13d6558d413513be70926104220784c1b7e753f105062b806cee5b8cecf0699",
+  "schema_version": 1,
+  "table_sha256": "39979941a70477273be28979b1719a80a53f67bd69356bd8c0197b806742e294"
+}

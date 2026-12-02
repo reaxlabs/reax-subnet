@@ -1,0 +1,244 @@
+"""Synthetic, offline regression tests for direction, sampling and acquisition metadata."""
+import contextlib
+import csv
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from reax_yardstick import direction, direction_refs, hf_metrics, items, provenance, run
+from reax_yardstick.__main__ import main
+from reax_yardstick.common import atomic_write_json
+
+FIXTURE = Path(__file__).parent / "fixtures/direction-refs.json"
+VALIDATION = {"n": 20, "providers": 10, "top_n": 5, "top_cut": 75., "nested_lopo_rmse": 1.,
+              "rmse_bootstrap95": [.5, 2.], "top_kendall_b": .4, "top_kendall_bootstrap95": [0., .9],
+              "abs_error_q95": 2.}
+CAL = {"index_sha256": "synthetic", "full": {"intercept": 50., "weights": {"25": .25, "28": .2},
+                                              "validation": VALIDATION}, "benchmarks": {}}
+for bid, weight in [("25", .2), ("28", .1)]:
+    CAL["benchmarks"][bid] = {"name": "Benchmark "+bid, "chance": .25, "metric": "accuracy",
+                               "full_weight":weight, "twin":{"slope":.1, "intercept":30., "residual_sd":2.}}
+
+
+class TestDirection(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.out = Path(self.temp.name)
+        atomic_write_json(self.out/"hf-calibration.json", CAL)
+        self.patch = patch.object(direction_refs, "REFS_DIR", self.out)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        scores = {str(i):float(i%5 != 0) for i in range(31)}
+        self.scores = {"PV-HF":scores}
+        self.run = {"model":"example/fake", "items_manifest_sha256":"synthetic",
+                    "loader":{"PV-HF":{"benchmark_ids":{k:"25" if k=="0" else "28" for k in scores}}},
+                    "families":{"PV-HF":{"mean":100*sum(scores.values())/len(scores),"se":5., "n":31}}}
+        atomic_write_json(self.out/"yardstick.json",self.run)
+        atomic_write_json(self.out/"yardstick.items.json",self.scores)
+
+    def test_cli_writes_both_formats_and_ranks_weighted_gaps(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), patch("urllib.request.OpenerDirector.open", side_effect=AssertionError):
+            self.assertEqual(main(["direction","--out",str(self.out),"--refs",str(FIXTURE),"--json"]),0)
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result,json.loads((self.out/"direction.json").read_text()))
+        markdown = (self.out/"direction.md").read_text()
+        self.assertIn("Largest gaps to #1",markdown)
+        self.assertIn("not available",markdown)
+        self.assertIn("synthetic public-only fixture",markdown)
+        self.assertEqual(["25","28"],result["largest_gaps"])
+        a,b = (result["benchmarks"][key] for key in ("25","28"))
+        self.assertEqual(13.,a["impact"]["estimate"])
+        self.assertEqual(a["references"]["reax-1.4"]["public"],85.)
+        self.assertIsNone(a["se"])
+        self.assertTrue(a["indicative_only"])
+        self.assertFalse(b["indicative_only"])
+        self.assertIsNone(a["memorisation_warning"])
+        self.assertIn(direction.MEMORISATION,markdown)
+        self.assertEqual(b["memorisation_warning"],direction.MEMORISATION)
+        for obj in [a["impact"], b["expected_private"], result["positions"]["HF DI Full"],
+                    result["positions"]["HF DI Full"]["gap_to_leader"]]:
+            self.assertLess(obj["interval"][0],obj["estimate"])
+            self.assertGreater(obj["interval"][1],obj["estimate"])
+        self.assertEqual(result["positions"]["HF DI Full"]["rank_range"],[1,3])
+        self.assertTrue(all(f["kind"]=="public-test" for f in result["families"].values()))
+        self.assertEqual(b["kind"],"public-test")
+        self.assertEqual(result["provenance"]["engine"]["version"],"unknown")
+
+    def test_incomplete_sample_shows_measured_score_and_withholds_estimate(self):
+        self.run["loader"]["PV-HF"]["benchmark_ids"]["failed"] = "25"
+        atomic_write_json(self.out/"yardstick.json",self.run)
+        out = direction.write_direction(self.out,FIXTURE)
+        self.assertEqual(out["benchmarks"]["25"]["score"],0)
+        self.assertIsNone(out["benchmarks"]["25"]["public"])
+        self.assertFalse(out["positions"]["HF DI Full"]["available"])
+
+    def test_legacy_mapping_and_unavailable_families(self):
+        self.run["loader"] = {}
+        self.run["items_manifest_sha256"] = "fake-manifest"
+        with patch.object(items,"load_index",return_value=[{"id":k,"catalog_id":25} for k in self.scores["PV-HF"]]), \
+                patch.object(items,"manifest",return_value={"manifest_sha256":"fake-manifest"}):
+            rows = direction.aggregate_run(self.run,self.scores["PV-HF"],CAL)
+        self.assertEqual(rows["25"]["n"],31)
+        self.assertIsNotNone(rows["25"]["public"])
+        self.assertEqual(direction.aggregate_run({"model":"fake"}, {},CAL),{})
+
+    def test_crossindex_propagates_both_errors_and_slope_sign(self):
+        hf = {"available":True, "estimate":50., "interval":[45.,55.]}
+        spec = {"features":["full"], "coefficients":{"full":-2.}, "intercept":125.,
+                "error":{"residual_quantiles":{"p025":-3., "p975":3.}},
+                "source_status":"synthetic", "rank_board":"test", "rank_note":"fixture",
+                "feature_training_min":{"full":46.}, "feature_training_max":{"full":60.},
+                "rank_reference_scores":[50.,35.,21.,9.]}
+        path = self.out/"crossindex.json"
+        atomic_write_json(path,{"schema_version":1,"models":{"aa_historical/hf_full":spec}})
+        pos = direction.cross_positions(hf,path)
+        self.assertEqual(pos["AA DI"]["estimate"],25.)
+        self.assertEqual(pos["AA DI"]["interval"],[12.,38.])
+        self.assertEqual(pos["AA DI"]["rank_range"],[2,4])
+        self.assertEqual(pos["AA DI"]["gap_to_leader"]["interval"],[12.,38.])
+        self.assertTrue(pos["AA DI"]["extrapolated_interval"])
+        self.assertFalse(pos["AA DI"]["extrapolated_point"])
+        self.assertFalse(pos["JevBench"]["available"])
+
+    def test_corrupt_snapshot_rejected_before_use_or_cache(self):
+        payload = b'{"value":3}'
+        sha = hashlib.sha256(payload).hexdigest()
+        url = "https://example.invalid/fixture"
+        with patch.object(direction_refs,"urlopen",return_value=io.BytesIO(b"{}")):
+            with self.assertRaisesRegex(ValueError,"SHA-256 mismatch"):
+                direction_refs.pinned_json(url,sha,self.out)
+        self.assertFalse((self.out/"reax-yardstick").exists())
+        with patch.object(direction_refs,"urlopen",return_value=io.BytesIO(payload)):
+            self.assertEqual(direction_refs.pinned_json(url,sha,self.out),{"value":3})
+        (self.out/"reax-yardstick"/(sha+".json")).write_bytes(b"{}")
+        with patch.object(direction_refs,"urlopen",side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError,"SHA-256 mismatch"):
+                direction_refs.pinned_json(url,sha,self.out)
+
+    def test_pinned_board_extraction_additional_engine_and_no_double_conversion(self):
+        index = {"models":[{"engine":"a", "name":"A", "v03":{"v":75.},
+                            "benchmarks":{"25":{"skill":.89, "combined":1.001}}}],
+                 "jev":{"engine":"b", "name":"B", "v03":{"v":65.},
+                        "benchmarks":{"25":{"skill":0., "combined":.42}}}}
+        atomic_write_json(self.out/"options.json",{"schema_version":1,"hf_index":"board.json","hf_engines":["b"]})
+        with patch.object(direction_refs,"pinned_json",return_value=index):
+            _, refs, notes = direction_refs.load_references(self.out/"options.json")
+        self.assertAlmostEqual(refs[0]["benchmarks"]["25"]["private"],100.1)
+        self.assertEqual(refs[1]["benchmarks"]["25"],{"public":0.,"private":42.})
+        self.assertTrue(notes)
+
+    def test_provenance_in_both_reports_and_resumes(self):
+        request = {"state":"synthetic","questions":{"q":{"type":"choice"}},"_evaluation":{"run_id":"s"}}
+        gold = {"id":"s","answers":{"q":"a"}}
+        loaded = {"PV-HF":[(request,gold)]}
+        planned = {"PV-HF":{"indexed":1,"benchmark_ids":{"s":"25"},"missing":[],"hash_mismatch":[]}}
+        journals = self.out/"PV-HF"
+        journals.mkdir()
+        (journals/"results.jsonl").write_text(json.dumps({"run_id":"s","status":"ok","response":{"answers":{"q":{"choice":"a"}}}})+"\n")
+        with patch.object(provenance,"_engine_get",side_effect=[{"version":"mock-v"},{"data":[{"id":"fake","max_model_len":99}]}]), \
+                patch.object(provenance,"_command",return_value="GPU, test-uuid, 100"), \
+                patch.object(provenance,"kit_commit",return_value="fake-commit"):
+            captured = provenance.collect_engine("http://localhost:8000","fake","","","bfloat16",None,False)
+        run.build_report(loaded,self.out,"fake",None,{},planned,"manifest",captured)
+        result = direction.write_direction(self.out,FIXTURE)
+        prov = result["provenance"]
+        self.assertEqual(prov,json.loads((self.out/"yardstick.json").read_text())["provenance"])
+        self.assertEqual((prov["engine"]["version"],prov["max_model_len"],prov["dtype"]),("mock-v",99,"bfloat16"))
+        self.assertEqual(prov["gpus"],[{"name":"GPU","uuid":"test-uuid","driver":"100"}])
+        self.assertEqual(prov["kit_commit"],"fake-commit")
+        self.assertTrue(prov["python_version"])
+        self.assertEqual(len(prov["item_set_hashes"]["families"]["PV-HF"]),64)
+        self.assertEqual(provenance.merge_capture(captured,{**captured,"dtype":"fp8"})["dtype"],"mixed")
+
+    def test_deterministic_sample_and_content_hash_check(self):
+        rows = []
+        suite = self.out/"selected-rows.jsonl"
+        with suite.open("w") as f:
+            for i in range(12):
+                rid = str(i)
+                row = {"_evaluation":{"run_id":rid,"payload_sha256":"fake"}, "state":"synthetic",
+                       "questions":{}, "expected":{}}
+                raw = json.dumps(row)
+                f.write(raw+"\n")
+                rows.append(dict(catalog_id=str(i//6),group_id=str(i//2),run_id=rid,upstream_file=suite.name,
+                                 upstream_row_sha256=hashlib.sha256(raw.encode()).hexdigest(),payload_sha256="fake",
+                                 track="synthetic"))
+        roster = self.out/"roster.csv"
+        def write(entries):
+            with roster.open("w",newline="") as f:
+                w = csv.DictWriter(f,fieldnames=rows[0].keys())
+                w.writeheader()
+                w.writerows(entries)
+        write(rows)
+        sample = items.hf_benchmark_sample(2,roster)
+        write(reversed(rows))
+        self.assertEqual(sample,items.hf_benchmark_sample(2,roster))
+        self.assertEqual(len(sample),4)
+        self.assertEqual(len({r["group_id"] for r in sample.values()}),4)
+        pairs, rep = items.load_di_sample(sample,[suite])
+        self.assertEqual(len(pairs),4)
+        self.assertEqual(rep["hash_mismatch"],[])
+        rid = next(iter(sample))
+        sample[rid]["upstream_row_sha256"] = "wrong"
+        _, rep = items.load_di_sample(sample,[suite])
+        self.assertEqual(rep["hash_mismatch"],[rid])
+
+    def test_run_and_score_with_expanded_roster(self):
+        suite = self.out / "selected-rows.jsonl"
+        rid = "example"
+        raw = json.dumps({"_evaluation": {"run_id": rid, "payload_sha256": "p"}, "state": "test",
+                          "questions": {"q": {"type": "choice"}}, "expected": {"q": "a"}})
+        suite.write_text(raw + "\n")
+        sample = {rid: {"run_id": rid, "catalog_id": "25", "track": "fake", "upstream_file": suite.name,
+                        "payload_sha256": "p", "upstream_row_sha256": hashlib.sha256(raw.encode()).hexdigest()}}
+        folder = self.out / "run"
+        args = ["run", "--engine-url", "http://example.invalid", "--families", "PV-HF",
+                "--di-suite", str(suite), "--hf-per-benchmark", "10", "--model", "org/fake",
+                "--engine-version", "fixture", "--dtype", "bf16", "--max-model-len", "8192", "--out", str(folder)]
+        reply = {"answers": {"q": {"choice": "a"}}}
+        with patch.object(items, "hf_benchmark_sample", return_value=sample), \
+                patch("reax_yardstick.run.answer_row", return_value=reply) as answer, \
+                patch.object(provenance, "_engine_get", side_effect=AssertionError), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(args), 3)  # Only the explicitly selected HF family ran.
+            self.assertEqual(main(args), 3)
+            self.assertEqual(main(["score", "--out", str(folder), "--di-suite", str(suite)]), 0)
+            self.assertEqual(answer.call_count, 1)
+        body = json.loads((folder/"yardstick.json").read_text())
+        self.assertIn("TUNE", body["note"])
+        self.assertEqual(body["provenance"]["engine"]["version"], "fixture")
+        self.assertEqual(body["provenance"]["item_set_hashes"]["scored_families"],
+                         body["provenance"]["item_set_hashes"]["families"])
+        out = direction.write_direction(folder, FIXTURE)
+        self.assertEqual(out["benchmarks"]["25"]["public"], 100.)
+        self.assertEqual(out["provenance"]["max_model_len"], 8192)
+
+    def test_positive_class_f1_uses_designated_track(self):
+        pairs, journals, tracks, ids = [], [], {}, {}
+        for i, track in enumerate(["iSarcasmEval-A-En", "iSarcasmEval-A-En", "iSarcasmEval-C-En"]):
+            rid = str(i)
+            pairs.append(({"questions": {"x": {"type": "noul"}}}, {"id": rid, "answers": {"x": True}}))
+            journals.append({"run_id": rid, "status": "ok", "response": {"answers": {"x": {"noul": int(i == 0)}}}})
+            ids[rid] = "40"
+            tracks[rid] = track
+        metric = hf_metrics.f1_metrics(pairs, journals, ids, tracks)["40"]
+        self.assertEqual(metric["eligible_n"], 2)
+        self.assertAlmostEqual(metric["score"], 100 * 2/3)
+
+    def test_macro_f1_uses_confusion_counts(self):
+        pairs, journal, mapping = [],[],{}
+        for i,(target,guess) in enumerate([("a","a"),("a","a"),("b","a")]):
+            rid = str(i)
+            pairs.append(({"questions":{"q":{"type":"choice"}}},{"id":rid,"answers":{"q":target}}))
+            journal.append({"run_id":rid,"status":"ok","response":{"answers":{"q":{"choice":guess}}}})
+            mapping[rid] = "41"
+        metric = hf_metrics.f1_metrics(pairs,journal,mapping,{})["41"]
+        self.assertAlmostEqual(metric["score"],40.)
+        self.assertEqual(metric["n"],3)
+        self.assertGreater(metric["se"],0.)
