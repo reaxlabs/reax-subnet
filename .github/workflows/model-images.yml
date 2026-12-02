@@ -1,4 +1,5 @@
-# Publishes the per-model runtime images ghcr.io/reaxlabs/reax-model-<id> by COPYING prebuilt images, byte for byte.
+# Publishes the per-model runtime images ghcr.io/reaxlabs/reax-model-<id> (and, via the `miner` input, ghcr.io/reaxlabs/reax-miner)
+# by COPYING prebuilt images, byte for byte.
 # Nothing is built here. The images are built and smoked off-GitHub, pushed to a short-lived staging registry (ttl.sh),
 # and this workflow copies each one by its sha256 manifest digest. The GHCR digest is therefore the digest that was built
 # and smoked; the workflow fails if the source bytes or the copied digest do not match the input digest.
@@ -52,6 +53,10 @@ on:
         description: "Source for reax-model-blink-v0.3 (empty = skip)"
         type: string
         default: ""
+      miner:
+        description: "Source for reax-miner, the miner image (empty = skip). New tags only: the 2 Nov digests are never moved."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -81,13 +86,14 @@ jobs:
           - { id: elephant-1, input: elephant_1 }
           - { id: karpo-decision-31b, input: karpo_decision_31b }
           - { id: blink-v0.3, input: blink_v0_3 }
+          - { id: miner, input: miner, dst: reax-miner }
     env:
       # Inputs reach the shell only through env, never through ${{ }} inside run scripts.
       SRC: ${{ inputs[matrix.input] }}
       TAG: ${{ inputs.tag }}
       PUBLISH: ${{ inputs.publish }}
       ID: ${{ matrix.id }}
-      DST_REPO: ghcr.io/reaxlabs/reax-model-${{ matrix.id }}
+      DST_REPO: ghcr.io/reaxlabs/${{ matrix.dst || format('reax-model-{0}', matrix.id) }}
       CRANE_VERSION: v0.22.1
       CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
     steps:
@@ -172,7 +178,7 @@ jobs:
             state="copied, digest verified"
             [ "${ALREADY:-}" = 1 ] && state="already present, digest verified"
             # Anonymous pull check (new packages start private; an org owner sets visibility in the package settings).
-            name="reaxlabs/reax-model-$ID"
+            name="${DST_REPO#ghcr.io/}"
             tok=$(curl -s "https://ghcr.io/token?service=ghcr.io&scope=repository:${name}:pull" | jq -r '.token // empty' || true)
             anon=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${tok}" \
               -H "Accept: application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
