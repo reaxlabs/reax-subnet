@@ -6,13 +6,17 @@ from statistics import mean, stdev
 
 from . import direction_refs as refs
 from . import items, provenance
-from .common import atomic_write_json, atomic_write_text, read_json
+from .common import AA_COVERAGE, atomic_write_json, atomic_write_text, read_json
 
 MEMORISATION = "public score above the private trend: possible memorisation; it will not carry to HF DI"
 TOP_WARNING = ("Public-item estimates at the top are weak. On 96 open models the published HF Public "
                "and Full scores had Kendall τ = 0.48. Full includes private new-domain decisions.")
 SAMPLE_HINT = ("For more items, rerun with --hf-per-benchmark 100 --di-suite <suite> in a new --out directory. "
                "Each benchmark is limited by the number of pinned public case groups.")
+
+PRIVATE_NOTE = ("About 40 % of HF DI Full comes from private new-domain decisions that public items "
+                "cannot measure; our own analysis finds this is where most models differ at the top.")
+OUTSIDE = "not estimated: outside the calibrated cohort"
 
 
 def bounded(x):
@@ -125,65 +129,76 @@ def position(estimate, bounds, board_scores, leader=None):
                                                "interval":[leader-bounds[1],leader-bounds[0]]}}
 
 
-def hf_position(rows, full, board):
-    weights = full["weights"]
+def hf_prediction(rows, model):
+    weights = model["weights"]
     absent = [i for i in weights if i not in rows or rows[i]["public"] is None]
     if absent:
         return {"available":False, "reason":"missing public skills for benchmark IDs "+", ".join(absent)}
-    point = full["intercept"]+sum(w*rows[i]["public"] for i,w in weights.items())
+    point = model["intercept"]+sum(w*rows[i]["public"] for i,w in weights.items())
     # Add empirical out-of-provider error to an independent-benchmark sampling margin.
     se = math.sqrt(sum((w*rows[i]["sample_noise"])**2 for i,w in weights.items()))
-    radius = full["validation"]["abs_error_q95"] + 1.96*se
-    scores = [r["full"] for r in board["entries"]]
-    return {"available":True, **position(bounded(point), interval(point,radius),scores)}
+    radius = model["validation"]["abs_error_q95"] + 1.96*se
+    return {"available": True, "estimate": bounded(point), "interval": interval(point, radius)}
 
 
-def cross_positions(hf, path):
-    config = read_json(path, {"schema_version": 1, "models": {}})
-    if config.get("schema_version") != 1:
-        raise ValueError("crossindex.json needs schema_version 1")
-    out = {}
-    maps = {"AA DI": "aa_historical/hf_full", "JevBench": "jevbench_open_broad/hf_full"}
-    for name, map_name in maps.items():
-        spec = config["models"].get(map_name)
-        if not spec or not hf["available"]:
-            out[name] = {"available": False}
-            continue
-        if spec["features"] != ["full"] or not spec.get("source_status") or not spec.get("rank_board"):
-            raise ValueError(f"{name} needs a sourced, single-feature HF Full map")
-        offset = spec["intercept"]
-        slope = spec["coefficients"]["full"]
-        scores = spec["rank_reference_scores"]
-        q = spec["error"]["residual_quantiles"]
-        lower, upper = q["p025"], q["p975"]  # Signed residuals: actual minus predicted.
-        training = [spec["feature_training_min"]["full"], spec["feature_training_max"]["full"]]
-        if (not scores or not all(math.isfinite(x) for x in [slope, offset, lower, upper, *training, *scores])
-                or lower > upper or training[0] > training[1]):
-            raise ValueError(f"invalid {name} coefficients, error terms or board")
-        low, high = sorted(offset + slope*x for x in hf["interval"])
-        estimate_at_hf = offset + slope*hf["estimate"]
-        bounds = [low + lower, high + upper]
-        out[name] = {
-            "available": True, **position(estimate_at_hf, bounds, scores),
-            "map": map_name, "source": f"{spec['source_status']} · {spec['rank_board']}",
-            "source_status": spec["source_status"], "rank_board": spec["rank_board"],
-            "rank_note": spec["rank_note"], "validation": spec["error"],
+def jev_position(hf, public, params_b, architecture, path):
+    config = read_json(path, {"schema_version": 2, "models": {}})
+    if not isinstance(config, dict) or set(config) != {"schema_version", "models"} or config["schema_version"] != 2:
+        raise ValueError("crossindex.json requires schema_version 2 and a models object with only the jevbench key")
+    models = config["models"]
+    if not isinstance(models, dict) or set(models) - {"jevbench"}:
+        raise ValueError("crossindex.json accepts only the jevbench index key")
+    if params_b is not None and (not math.isfinite(params_b) or params_b <= 0):
+        raise ValueError("--params-b must be a positive finite total parameter count in billions")
+    if (params_b is not None and not 25 <= params_b <= 32 or architecture == "moe"
+            or public["available"] and public["estimate"] < 65):
+        return {"available": False, "reason": OUTSIDE}
+    if params_b is None or architecture != "dense":
+        return {"available": False, "reason": "not estimated: supply --params-b and --architecture to establish the cohort"}
+    if not public["available"] or public["interval"][0] < 65:
+        return {"available": False, "reason": "not estimated: HF public eligibility is uncertain"}
+    if not hf["available"] or "jevbench" not in models:
+        return {"available": False, "reason": "not estimated: HF Full or JevBench calibration unavailable"}
+    spec = models["jevbench"]
+    if (spec.get("cohort") != "jevbench_open_dense25to32_pub65" or spec.get("features") != ["full"]
+            or spec.get("target") != "jevbench_capability"):
+        raise ValueError("jevbench requires the dense 25–32B, public ≥65 HF Full capability fit")
+    slope = spec["coefficients"]["full"]
+    offset = spec["intercept"]
+    scores = spec["rank_reference_scores"]
+    q = spec["error"]["residual_quantiles"]
+    lower, upper = q["p025"], q["p975"]
+    training = [spec["feature_training_min"]["full"], spec["feature_training_max"]["full"]]
+    if (not scores or not all(math.isfinite(x) for x in [slope, offset, lower, upper, *training, *scores])
+            or training[0] > training[1] or not lower <= 0 <= upper or any(not 0 <= x <= 100 for x in scores)):
+        raise ValueError("invalid JevBench coefficients, residuals or board scores")
+    low, high = sorted(offset + slope*x for x in hf["interval"])
+    point = bounded(offset + slope*hf["estimate"])
+    bounds = [bounded(low + lower), bounded(high + upper)]
+    return {"available": True, **position(point, bounds, scores), "validation": spec["error"],
+            "board_n": len(scores), "source": f"{spec['source_status']} · {spec['rank_board']}",
             "training_full_range": training,
             "extrapolated_point": not training[0] <= hf["estimate"] <= training[1],
-            "extrapolated_interval": hf["interval"][0] < training[0] or hf["interval"][1] > training[1],
-            "board_n": len(scores),
-        }
-    return out
+            "extrapolated_interval": hf["interval"][0] < training[0] or hf["interval"][1] > training[1]}
 
 
-def make_report(run, rows, calibration, board, references, notes, cross_path):
+def make_report(run, rows, calibration, board, references, notes, cross_path, params_b=None,
+                architecture=None, published_public=None):
     gaps = compare(rows, calibration, references)
-    hf = hf_position(rows,calibration["full"],board)
+    hf = hf_prediction(rows, calibration["full"])
+    if hf["available"]:
+        hf.update(position(hf["estimate"], hf["interval"], [r["full"] for r in board["entries"]]))
+    public = hf_prediction(rows, calibration["public"]) if published_public is None else {
+        "available": True, "estimate": published_public, "interval": [published_public, published_public]}
+    public["basis"] = "estimated from public skills" if published_public is None else "published HF aggregate"
+    jev = jev_position(hf, public, params_b, architecture, cross_path)
     return {"schema_version":1, "model":run["model"], "revision":run.get("revision"),
             "provenance":run.get("provenance") or provenance.unknown_run(run.get("items_manifest_sha256")),
+            **({"private_style":run["private_style"]} if "private_style" in run else {}),
             "families":{f:{"kind":"public-test", **run.get("families", {}).get(f,{})} for f in items.FAMILIES},
             "benchmarks":rows, "largest_gaps":gaps, "validation":calibration["full"]["validation"],
-            "positions":{"HF DI Full":hf, **cross_positions(hf,cross_path)},
+            "positions":{"HF DI Full":hf, "JevBench":jev}, "component_coverage":AA_COVERAGE,
+            "cohort":{"params_b":params_b, "architecture":architecture, "hf_public":public},
             "references":[{k:v for k,v in r.items() if k != "benchmarks"} for r in references],
             "board":{k:v for k,v in board.items() if k not in ("entries","top_benchmarks")},
             "calibration_index_sha256":calibration["index_sha256"],
@@ -203,33 +218,39 @@ def estimate(value):
 
 
 def md(report):
-    lines = [f"# Direction report · {report['model']}", "", *[s+"\n" for s in report["notes"]],
-             "## Estimated position", "", "| Index | Score [interval] | Ordinal rank range | Gap to #1 [interval] |",
+    rows = report["benchmarks"]
+    resolved = [rows[i] for i in report["largest_gaps"] if rows[i]["impact"]["interval"][0] > 0][:3]
+    priorities = ", ".join(f"{r['name']} {estimate(r['impact'])}" for r in resolved)
+    flagged = [rows[i]["name"] for i in sorted(rows, key=int) if rows[i].get("memorisation_warning")]
+    lines = [f"# Direction report · {report['model']}", "", "> **What to work on**  ",
+             "> " + ("Largest resolved gaps in Full points: " + priorities if priorities
+                     else "No measured gap stays above zero across its interval.") + "  ",
+             "> Possible memorisation: " + (", ".join(flagged) if flagged else "no flags") + ".  ",
+             "> " + PRIVATE_NOTE, "", "## Progress toward #1 on all three", "",
+             "| Index | Score [interval] | Ordinal rank range | Gap to #1 [interval] |",
              "|---|---:|---:|---:|"]
-    for name, pos in report["positions"].items():
+    for name in ("HF DI Full", "JevBench"):
+        pos = report["positions"][name]
         if pos["available"]:
-            lo,hi = pos["rank_range"]
-            label = name
-            if pos.get("source_status"):
-                edition = pos["source_status"].replace("historical_staged_", "historical ").replace("public_", "")
-                label = f"{name} ({edition})"
-            lines.append(f"| {label} | {estimate(pos)} | {lo}–{hi} | {estimate(pos['gap_to_leader'])} |")
-
+            lo, hi = pos["rank_range"]
+            lines.append(f"| {name} | {estimate(pos)} | {lo}–{hi} | {estimate(pos['gap_to_leader'])} |")
         else:
-            lines.append(f"| {name} | not available | — | {pos.get('reason','—')} |")
-    for name, pos in report["positions"].items():
-        if pos.get("source"):
-            qualifier = (" The point extrapolates beyond the HF Full training range." if pos["extrapolated_point"]
-                         else " Part of the interval extrapolates beyond the HF Full training range."
-                         if pos["extrapolated_interval"] else "")
-            restriction = ("Historical AA decision-model snapshot with unverified default filters." if name == "AA DI"
-                           else "The comparison covers eligible open models and assumes the cost and latency caps are met.")
-            training = pos["validation"]
-            fit_size = (f" Fit on {training['n_models']} models from {training['n_providers']} providers."
-                        if "n_models" in training and "n_providers" in training else "")
-            lines.extend(["", f"{name} uses {pos['board_n']} reference scores. {restriction}{fit_size}{qualifier} "
-                          f"HF Full training range {span(pos['training_full_range'])}.",
-                          "Cross-index ranges are unbounded linear scenarios."])
+            lines.append(f"| {name} | — | — | {pos['reason']} |")
+    lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
+                  *[s+"\n" for s in report["notes"]]])
+    public = report["cohort"]["hf_public"]
+    if public["available"]:
+        lines.extend(["", f"HF Public ({public['basis']}): {estimate(public)}."])
+    jev = report["positions"]["JevBench"]
+    if jev["available"]:
+        err = jev["validation"]
+        extrapolation = (" The HF Full point is outside the fit range." if jev["extrapolated_point"] else
+                         " Part of the HF Full interval is outside the fit range." if jev["extrapolated_interval"] else "")
+        lines.extend(["", f"JevBench fit on {err['n_models']} models from {err['n_providers']} providers. "
+                      f"Provider-held-out RMSE {fmt(err['nested_rmse'])} {span(err['rmse_provider_bootstrap95'])}. "
+                      f"HF Full training range {span(jev['training_full_range'])}. Ranges include HF Full input "
+                      f"uncertainty and held-provider residuals. Ordinal placement uses {jev['board_n']} eligible open "
+                      "models and assumes the cost and latency caps are met." + extrapolation])
     v = report["validation"]
     lines.extend(["", f"Provider-held-out validation on {v['n']} published entries ({v['providers']} publishers): "
                   f"RMSE {fmt(v['nested_lopo_rmse'])} {span(v['rmse_bootstrap95'])} Full points. "
@@ -273,6 +294,14 @@ def md(report):
     for name,row in report["families"].items():
         score = f"{fmt(row['mean'])} ± {fmt(row.get('se'))} SE, n={row.get('n')}" if row.get("mean") is not None else "no item scores"
         lines.append(f"- {name} · {row['kind']} · {score}")
+    own = report.get("private_style")
+    if own:
+        lines.extend(["", f"## PV-OWN · {own['kind']}", "",
+                      "Composite weight 0. Of 300 public dev items, 99 carry the source freshness flag."])
+        for part, result in own["parts"].items():
+            lines.append(f"- {part}: {fmt(result['score'])} ± {fmt(result['se'])} SE, n={result['n']}")
+        if own.get("reason"):
+            lines.append(f"{own['answered']}/{own['selected']} answered. {own['reason']}")
     lines.extend(["", "## Reference sources", ""])
     lines.extend(f"- {r['name']} · {r['source']}" for r in report["references"])
     lines.extend(f"- {name} · {pos['source']}" for name,pos in report["positions"].items() if pos.get("source"))
@@ -300,7 +329,7 @@ def quality(row):
     return "indicative only" if row["indicative_only"] else "sample"
 
 
-def write_direction(out, refs_path=None):
+def write_direction(out, refs_path=None, params_b=None, architecture=None):
     out = Path(out)
     run = read_json(out/"yardstick.json")
     scores = read_json(out/"yardstick.items.json")
@@ -312,7 +341,8 @@ def write_direction(out, refs_path=None):
     calibration = read_json(refs.REFS_DIR/"hf-calibration.json")
     board, references, notes = refs.load_references(refs_path)
     rows = aggregate_run(run,scores.get("PV-HF",{}),calibration)
-    report = make_report(run,rows,calibration,board,references,notes,refs.REFS_DIR/"crossindex.json")
+    report = make_report(run,rows,calibration,board,references,notes,refs.REFS_DIR/"crossindex.json",
+                         params_b, architecture)
     atomic_write_json(out/"direction.json", report)
     atomic_write_text(out/"direction.md", md(report))
     return report

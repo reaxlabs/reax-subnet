@@ -66,7 +66,7 @@ Source: `data/methodology.json` of the leaderboard Space (revision above), field
 * cais/hle card: https://huggingface.co/datasets/cais/hle (license: mit; canary paragraph; gated)
 * Decision Index reproduction kit README, sections "The suite" and "Licence notes": https://github.com/apolinario/decision-index
 * Leaderboard methodology: https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/main/data/methodology.json (`suite.licence_caveat`, per-benchmark licences)
-* Artificial Analysis Decision Index methodology (how HLE-MultiChoice, When2Call and EvalSafe-O*NET-AA are built): https://artificialanalysis.ai/methodology/decision-index ("We use 509 of the 513 questions in HLE-MultiChoice v1.0"; When2Call "(CC BY 4.0)", "a filtered set of 3,423 tasks"; "Original dataset: typesafeAI/evalsafe-onet (Apache-2.0)")
+* [Artificial Analysis Decision Index component list](https://artificialanalysis.ai/methodology/decision-index)
 
 ## Not a lawyer's opinion
 These are licence readings for an engineering decision. The conservative choice was taken wherever a source is gated,

@@ -28,7 +28,7 @@ def parse_model(spec):
 def add_item_args(p):
     p.add_argument("--di-suite", nargs="*", default=[], help="rebuilt Decision Index public suite files or directory (PV-HF)")
     p.add_argument("--hle", default=None, help="cais/hle test split: .parquet, .jsonl export, or 'hub' (PV-HLE)")
-    p.add_argument("--families", default=",".join(itemlib.FAMILIES), help="comma list, default all four")
+    p.add_argument("--families", default=",".join(itemlib.FAMILIES), help="comma list; default four preview families, optional PV-OWN public dev set")
     p.add_argument("--hf-per-benchmark", type=positive_int, help="sample up to N case groups per PV-HF benchmark from the pinned TUNE roster")
     p.add_argument("--limit", type=int, default=0, help="at most N items per family (seeded, for a quick check)")
 
@@ -71,6 +71,9 @@ def run_locked(a, repo, revision, out):
                 "engine_url": a.engine_url, "vllm": bool(a.vllm), "served_model": served,
                 "max_model_len": max_model_len if a.vllm else None,
                 "items_manifest_sha256": runlib.items_manifest_sha256()}
+    if "PV-OWN" in families:
+        from .own import DEVSET_SHA
+        identity["own_devset_sha256"] = DEVSET_SHA
     if sample is not None:
         identity.update(hf_per_benchmark=a.hf_per_benchmark, hf_roster_selection_sha256=sha256_text(canonical_json(sample)))
     meta_path = out / "run.json"
@@ -124,7 +127,8 @@ def run_locked(a, repo, revision, out):
     body = runlib.build_report(loaded, out, repo, revision, engine, reports, runlib.items_manifest_sha256(), execution)
     print((out / "summary.md").read_text())
     print(f"written: {out / 'yardstick.json'}", file=sys.stderr)
-    return 0 if body["complete"] else 3
+    own = body.get("private_style", {})
+    return 0 if body["complete"] and own.get("answered") == own.get("selected") else 3
 
 
 def cmd_score(a):
@@ -137,6 +141,10 @@ def cmd_score(a):
         sample = itemlib.hf_benchmark_sample(meta["hf_per_benchmark"]) if "hf_per_benchmark" in meta else None
         if sample is not None and sha256_text(canonical_json(sample)) != meta["hf_roster_selection_sha256"]:
             raise SystemExit("PV-HF roster no longer matches the original run")
+        if "PV-OWN" in meta["families"]:
+            from .own import DEVSET_SHA
+            if meta.get("own_devset_sha256") != DEVSET_SHA:
+                raise SystemExit("PV-OWN dev set differs from the original run")
         loaded, reports = runlib.load_all(meta["families"], a.di_suite, a.hle, meta["limit"], hf_sample=sample)
         runlib.build_report(loaded, out, meta["model"], meta.get("revision"), {"mode": "rescore"}, reports, manifest_sha, meta.get("provenance"))
         print((out / "summary.md").read_text())
@@ -150,7 +158,7 @@ def cmd_direction(a):
         raise SystemExit(f"run directory does not exist: {out}")
     try:
         with output_lock(out):
-            report = write_direction(out, a.refs)
+            report = write_direction(out, a.refs, a.params_b, a.architecture)
             print(json.dumps(report, indent=2, allow_nan=False) if a.json else (out / "direction.md").read_text(), end="\n" if a.json else "")
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise SystemExit(f"direction: {exc}") from None
@@ -195,6 +203,8 @@ def main(argv=None):
     d = sub.add_parser("direction", help="compare a finished run with published decision-index references")
     d.add_argument("--out", required=True, help="directory of a completed yardstick run")
     d.add_argument("--refs", help="reference configuration JSON")
+    d.add_argument("--params-b", type=float, help="total model parameters in billions for JevBench eligibility")
+    d.add_argument("--architecture", choices=["dense", "moe"], help="model architecture for JevBench eligibility")
     d.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     d.set_defaults(fn=cmd_direction)
     v = sub.add_parser("verify-items", help="load every item and check its hash (no model needed)")

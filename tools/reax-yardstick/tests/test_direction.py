@@ -19,6 +19,7 @@ VALIDATION = {"n": 20, "providers": 10, "top_n": 5, "top_cut": 75., "nested_lopo
               "abs_error_q95": 2.}
 CAL = {"index_sha256": "synthetic", "full": {"intercept": 50., "weights": {"25": .25, "28": .2},
                                               "validation": VALIDATION}, "benchmarks": {}}
+CAL["public"] = CAL["full"]
 for bid, weight in [("25", .2), ("28", .1)]:
     CAL["benchmarks"][bid] = {"name": "Benchmark "+bid, "chance": .25, "metric": "accuracy",
                                "full_weight":weight, "twin":{"slope":.1, "intercept":30., "residual_sd":2.}}
@@ -49,7 +50,17 @@ class TestDirection(unittest.TestCase):
         self.assertEqual(result,json.loads((self.out/"direction.json").read_text()))
         markdown = (self.out/"direction.md").read_text()
         self.assertIn("Largest gaps to #1",markdown)
-        self.assertIn("not available",markdown)
+        self.assertIn("not estimated", markdown)
+        self.assertEqual(set(result["positions"]), {"HF DI Full", "JevBench"})
+        self.assertEqual(result["component_coverage"], direction.AA_COVERAGE)
+        for text in (stdout.getvalue(), markdown):
+            self.assertEqual(text.count(direction.AA_COVERAGE), 1)
+            self.assertNotRegex(text.replace(direction.AA_COVERAGE, ""), r"(?i)\bAA\b|aa_public|artificial analysis")
+        box = [line for line in markdown.splitlines() if line.startswith(">")]
+        self.assertLessEqual(len(box), 5)
+        self.assertIn("Benchmark 28", box[2])
+        self.assertIn(direction.PRIVATE_NOTE, box[-1])
+        self.assertLess(markdown.index("What to work on"), markdown.index("Progress toward #1 on all three"))
         self.assertIn("synthetic public-only fixture",markdown)
         self.assertEqual(["25","28"],result["largest_gaps"])
         a,b = (result["benchmarks"][key] for key in ("25","28"))
@@ -88,23 +99,43 @@ class TestDirection(unittest.TestCase):
         self.assertIsNotNone(rows["25"]["public"])
         self.assertEqual(direction.aggregate_run({"model":"fake"}, {},CAL),{})
 
-    def test_crossindex_propagates_both_errors_and_slope_sign(self):
-        hf = {"available":True, "estimate":50., "interval":[45.,55.]}
-        spec = {"features":["full"], "coefficients":{"full":-2.}, "intercept":125.,
-                "error":{"residual_quantiles":{"p025":-3., "p975":3.}},
-                "source_status":"synthetic", "rank_board":"test", "rank_note":"fixture",
-                "feature_training_min":{"full":46.}, "feature_training_max":{"full":60.},
-                "rank_reference_scores":[50.,35.,21.,9.]}
-        path = self.out/"crossindex.json"
-        atomic_write_json(path,{"schema_version":1,"models":{"aa_historical/hf_full":spec}})
-        pos = direction.cross_positions(hf,path)
-        self.assertEqual(pos["AA DI"]["estimate"],25.)
-        self.assertEqual(pos["AA DI"]["interval"],[12.,38.])
-        self.assertEqual(pos["AA DI"]["rank_range"],[2,4])
-        self.assertEqual(pos["AA DI"]["gap_to_leader"]["interval"],[12.,38.])
-        self.assertTrue(pos["AA DI"]["extrapolated_interval"])
-        self.assertFalse(pos["AA DI"]["extrapolated_point"])
-        self.assertFalse(pos["JevBench"]["available"])
+    def test_jevbench_gates_and_propagates_uncertainty(self):
+        path = self.out / "crossindex.json"
+        spec = {"cohort": "jevbench_open_dense25to32_pub65", "target": "jevbench_capability",
+                "features": ["full"], "coefficients": {"full": -2.}, "intercept": 125.,
+                "error": {"residual_quantiles": {"p025": -3., "p975": 3.}},
+                "source_status": "synthetic", "rank_board": "test", "rank_reference_scores": [50.,35.,21.,9.],
+                "feature_training_min": {"full": 46.}, "feature_training_max": {"full": 60.}}
+        atomic_write_json(path, {"schema_version": 2, "models": {"jevbench": spec}})
+        hf = {"available": True, "estimate": 50., "interval": [45.,55.]}
+        public = {"available": True, "estimate": 70., "interval": [65.,75.]}
+        for size in (25, 32):
+            pos = direction.jev_position(hf, public, size, "dense", path)
+            self.assertTrue(pos["extrapolated_interval"])
+            self.assertFalse(pos["extrapolated_point"])
+            self.assertEqual(pos["estimate"], 25.)
+            self.assertEqual(pos["interval"], [12.,38.])
+            self.assertEqual(pos["rank_range"], [2,4])
+            self.assertEqual(pos["gap_to_leader"]["interval"], [12.,38.])
+        for size, arch in [(24.99,"dense"), (32.01,"dense"), (31,"moe")]:
+            self.assertEqual(direction.jev_position(hf, public, size, arch, path)["reason"], direction.OUTSIDE)
+        for size, arch in [(None,"dense"), (31,None)]:
+            self.assertFalse(direction.jev_position(hf, public, size, arch, path)["available"])
+        for point, low in [(64.,60.), (68.,64.)]:
+            status = direction.jev_position(hf, dict(public, estimate=point, interval=[low,74.]), 30, "dense", path)
+            self.assertFalse(status["available"])
+            self.assertNotIn("estimate", status)
+        self.assertFalse(direction.jev_position(hf, {"available":False}, 30, "dense", path)["available"])
+        clipped = direction.jev_position(dict(hf, interval=[0.,100.]), public, 31, "dense", path)
+        self.assertEqual(clipped["interval"], [0.,100.])
+        self.assertEqual(direction.jev_position(dict(hf, estimate=0., interval=[0.,5.]), public, 31, "dense", path)["estimate"], 100.)
+        self.assertEqual(direction.jev_position(dict(hf, estimate=99., interval=[90.,100.]), public, 31, "dense", path)["estimate"], 0.)
+
+    def test_crossindex_rejects_other_index_even_without_an_eligible_model(self):
+        path = self.out / "crossindex.json"
+        atomic_write_json(path, {"schema_version": 2, "models": {"jevbench": {}, "other": {}}})
+        with self.assertRaisesRegex(ValueError, "only the jevbench index key"):
+            direction.write_direction(self.out, FIXTURE)
 
     def test_corrupt_snapshot_rejected_before_use_or_cache(self):
         payload = b'{"value":3}'

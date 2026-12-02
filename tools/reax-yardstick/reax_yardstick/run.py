@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from . import __version__, hf_metrics, items as itemlib, provenance, scoring
-from .common import atomic_write_json, atomic_write_text, read_json, read_jsonl_tolerant
+from .common import AA_COVERAGE, atomic_write_json, atomic_write_text, read_json, read_jsonl_tolerant
 from .readout import Client, answer_row
 
 
@@ -25,7 +25,7 @@ def has_pending(fam, pairs, out_dir, retry_errors):
 def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, timeout=120, api_key="", retry_errors=False, progress=None):
     """Answer every request of one family; append to <out>/<fam>/results.jsonl. Finished rows are not asked again;
     error rows are asked again only with retry_errors (the preview stops on errors; see README)."""
-    style = itemlib.FAMILIES[fam]["style"]
+    style = "own" if fam == "PV-OWN" else itemlib.FAMILIES[fam]["style"]
     fdir = Path(out_dir) / fam
     fdir.mkdir(parents=True, exist_ok=True)
     journal = fdir / "results.jsonl"
@@ -87,15 +87,20 @@ def _clean(x):
 
 def build_report(loaded, out_dir, model, revision, engine, loader_reports, items_manifest_sha256, execution=None):
     fam_stats, items_by_family, quality = {}, {}, {}
+    own_result = None
+    own_scored = set()
     for fam, pairs in loaded.items():
+        if fam == "PV-OWN":
+            from .own import assess
+            journals = latest_rows(read_jsonl_tolerant(Path(out_dir) / fam / "results.jsonl"))
+            own_result, own_scored = assess(pairs, journals)
+            continue
         res, summ = score_family(pairs, out_dir, fam)
         fam_stats[fam] = summ
         items_by_family[fam] = res["items"]
         quality[fam] = {k: res[k] for k in ("n_error", "n_unscorable", "n_missing")}
         quality[fam]["n_planned"] = len(pairs)
     agg = scoring.weighted_aggregate(fam_stats, itemlib.WEIGHTS)
-    aa_fams = [f for f in fam_stats if f != "PV-HF"]
-    aa = scoring.weighted_aggregate(fam_stats, {f: 1.0 for f in aa_fams})
     complete = all(len(loaded.get(f, [])) == loader_reports.get(f, {}).get("indexed", -1) and quality.get(f, {}).get("n_error", 1) == 0
                    and quality.get(f, {}).get("n_missing", 1) == 0 for f in itemlib.FAMILIES)
     execution = execution or provenance.unknown_run(items_manifest_sha256)
@@ -105,17 +110,20 @@ def build_report(loaded, out_dir, model, revision, engine, loader_reports, items
         "items_manifest_sha256": items_manifest_sha256, "provenance": execution,
         "families": fam_stats, "quality": quality, "loader": loader_reports,
         "composite": agg["mean"], "composite_se": agg["se"], "weights_declared": itemlib.WEIGHTS, "weights_used": agg["weights_used"],
-        "hf_public": fam_stats.get("PV-HF", {}).get("mean"), "aa_public": aa["mean"],
+        "component_coverage": AA_COVERAGE,
+        "hf_public": fam_stats.get("PV-HF", {}).get("mean"),
         "complete": complete,
         "note": "Proxy on public items, read like the REAX preview. Official scores use rotating private items.",
     }
+    if own_result is not None:
+        body["private_style"] = own_result
     if "PV-HF" in loaded:
         mapping = loader_reports["PV-HF"].get("benchmark_ids", {})
         journals = latest_rows(read_jsonl_tolerant(Path(out_dir) / "PV-HF/results.jsonl"))
         body["hf_sample_metrics"] = hf_metrics.f1_metrics(loaded["PV-HF"], journals, mapping, loader_reports["PV-HF"].get("tracks", {}))
     if loader_reports.get("PV-HF", {}).get("source") == "expanded public TUNE roster":
         body["note"] += " PV-HF uses a separate TUNE development sample; its composite is outside the preview roster."
-    scored = {fam: [(rq, gold) for rq, gold in pairs if gold["id"] in items_by_family[fam]]
+    scored = {fam: [(rq, gold) for rq, gold in pairs if gold["id"] in (own_scored if fam == "PV-OWN" else items_by_family[fam])]
               for fam, pairs in loaded.items()}
     body["provenance"] = {**execution, "item_set_hashes": {
         "manifest_sha256": items_manifest_sha256,
@@ -147,7 +155,7 @@ def summary_text(b):
             lines.append(f"| {fam} | not run | | 0 | | {not_loaded} |")
         else:
             lines.append(f"| {fam} | {_fmt(s['mean'])} | {_fmt(s['se'])} | {s['n']} | {q.get('n_error', 0)} | {not_loaded} |")
-    lines += ["", f"HF public: {_fmt(b['hf_public'])} · AA-style public (mean of three families): {_fmt(b['aa_public'])}", "",
+    lines += ["", f"HF public: {_fmt(b['hf_public'])}", "", AA_COVERAGE, "",
               "Complete run (every item loaded and answered): " + ("yes" if b["complete"] else "**no** (composite uses the families present, weights renormalised)"),
               "", b["note"]]
     for fam, lr in b["loader"].items():
@@ -159,7 +167,10 @@ def summary_text(b):
 def load_all(families, di_suite, hle_source, limit, items_dir=itemlib.ITEMS_DIR, hf_sample=None):
     loaded, reports = {}, {}
     for fam in families:
-        if fam == "PV-HF" and hf_sample is not None:
+        if fam == "PV-OWN":
+            from .own import load
+            pairs, rep = load(limit)
+        elif fam == "PV-HF" and hf_sample is not None:
             wanted = itemlib.subsample(sorted(hf_sample), limit)
             pairs, rep = itemlib.load_di_sample({rid: hf_sample[rid] for rid in wanted}, di_suite)
             rep["source"] = "expanded public TUNE roster"

@@ -4,7 +4,7 @@ The yardstick runs your model on the **public part of our preview**. It uses the
 same parsing and the same scoring code as the preview our validator computes for every entry that passes intake. One
 command gives you a score per family and the composite with the preview's weights, each with its standard error.
 
-**If your model does well on the Hugging Face Decision Index, it will do well with us too.**
+**Placements are estimates, not results.**
 
 How to interpret your score
 
@@ -111,13 +111,13 @@ decline option ("I don't know" or "It would be best to consult a human expert") 
 
 ## Direction report
 
-After a run, read the estimated distance to each index leader and the benchmarks that contribute most to the HF gap.
+After a run, read the largest resolved HF skill gaps, estimated positions on HF and JevBench, and component coverage for AA DI.
 
 ```bash
-python3 -m reax_yardstick direction --out yardstick-runs/my-run
+python3 -m reax_yardstick direction --out yardstick-runs/my-run --params-b 31 --architecture dense
 ```
 
-The command writes `direction.md` and `direction.json`. Add `--json` for JSON on stdout. All four kit families use **public-test** items. The report has a row for each measured PV-HF benchmark, with the mean item score, count and standard error. Below 30 items it says **indicative only**. A singleton has no estimable item SE. An unavailable comparison appears as a dash.
+The command writes `direction.md` and `direction.json`. Add `--json` for JSON on stdout. The four preview families use **public-test** items. The report has a row for each measured PV-HF benchmark, with the mean item score, count and standard error. Below 30 items it says **indicative only**. A singleton has no estimable item SE. An unavailable comparison appears as a dash.
 
 For a larger sample, use the same local rebuilt DI suite with a new run directory. The opt-in sample draws up to N distinct case groups per benchmark from the pinned TUNE roster, with one request per group. Seeded SHA-256 ordering fixes both choices. Some benchmarks have fewer than N groups. The original filenames and row hashes must match. A simultaneous `--limit` caps the selected items per family. An expanded run uses a different PV-HF roster and yields a development composite.
 
@@ -129,13 +129,12 @@ python3 -m reax_yardstick direction --out expanded
 
 ### Reading the numbers
 
-This example uses Sieve-31B-v3's **published public benchmark scores** as input. The first line is an estimated score with its range. The second gives the contribution if its VAST private twin reached the pinned leader's score.
+This example uses Sieve-31B-v3's **published public benchmark scores** as input. The HF Full and JevBench rows show estimated positions. The VAST row gives the contribution if its private twin reached the pinned HF leader's score.
 
 ```text
 HF DI Full       69.59 [61.05, 78.13]    ordinal rank 1–76
 VAST             +0.83 [+0.07, +1.60]    estimated Full points
-AA DI            not available
-JevBench         not available
+JevBench         83.95 [73.32, 94.93]    gap to #1 5.50 [−5.48, 16.13]
 ```
 
 The example uses the fitted map on an entry in its training table. Item counts and SEs are unavailable for this illustration. Real runs add sampling uncertainty. Public-item estimates at the top are weak. On a panel of 96 open models, Public versus Full Kendall τ was 0.48.
@@ -148,7 +147,7 @@ The example uses the fitted map on an entry in its training table. Item counts a
 
 ### References and offline use
 
-By default the kit downloads two aggregate files, verifies their SHA-256 on every read and caches them under `${XDG_CACHE_HOME:-~/.cache}/reax-yardstick/`. A mismatch stops the command. The HF Space supplies the #1 entry and its twins. The public evidence linked by the REAX 1.4 model card supplies that model's public skills. It supplies no private twins. [Pinned HF index](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/43c7f9b760d06fce7194575017c97ad8373b5e98/data/index.json) · [REAX 1.4 model card](https://huggingface.co/decisionmodels/REAX-1.4) · [Pinned REAX public run](https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/blob/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json)
+By default the kit downloads two aggregate files, verifies their SHA-256 on every read and caches them under `${XDG_CACHE_HOME:-~/.cache}/reax-yardstick/`. A mismatch stops the command. HF DI data comes from the public Space `multimodalart/jev-decision-index`, maintained by its authors, at revision `43c7f9b760d06fce7194575017c97ad8373b5e98`. It supplies the #1 entry and its twins. No endorsement is implied. The public evidence linked by the REAX 1.4 model card supplies that model's public skills. It supplies no private twins. [Pinned HF index](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/43c7f9b760d06fce7194575017c97ad8373b5e98/data/index.json) · [REAX 1.4 model card](https://huggingface.co/decisionmodels/REAX-1.4) · [Pinned REAX public run](https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/blob/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json)
 
 Pass `--refs refs.json` to add explicit references or read local copies. Paths are relative to that file. Omit `hf_index` and `reax_index` to use the verified downloads. `hf_engines` selects extra entries by exact engine ID. Custom benchmark values use HF points and require a source.
 
@@ -164,14 +163,23 @@ Pass `--refs refs.json` to add explicit references or read local copies. Paths a
 
 A self-contained `leaderboard` override provides `source`, `entries` (id, name, full) and `top_benchmarks` (benchmark ID to public/private points for the highest Full entry). In this mode the file supplies all references, and no downloads occur. The offline fixture shows the format. [Synthetic references](tests/fixtures/direction-refs.json)
 
-The shipped `refs/crossindex.json` is a placeholder. An omitted index or missing file prints **not available**. To enable the published-score maps, install the calibration artifact `cross_index_maps.json` at that path. Schema version 1 uses a `models` object. Direction reads `aa_historical/hf_full` and `jevbench_open_broad/hf_full`. Each entry supplies:
+The shipped `refs/crossindex.json` contains the JevBench open capability fit for dense models with 25–32 billion total parameters and HF Public ≥65. Schema version 2 permits only `jevbench` under `models`. Supply `--params-b` and `--architecture dense|moe` to describe your model. Omitting either leaves its JevBench position unestimated. Size alone cannot establish density.
 
-- `features: ["full"]`, `coefficients.full` and `intercept` for the affine fit.
-- `error.residual_quantiles.p025` and `p975` for signed held-out residuals (actual minus predicted). These expand the lower and upper transformed HF endpoints.
-- `feature_training_min.full` and `feature_training_max.full` for flagging extrapolation.
-- `source_status`, `rank_board`, `rank_note` and `rank_reference_scores` for the target edition, eligibility and score distribution.
+The 18 public skills also predict HF Public in a separate publisher-held-out fit. The lower end of its estimated interval must reach 65 to establish eligibility. The published-score illustration uses the model's actual published HF Public for that gate. Once eligible, the HF **Full** estimate enters the comparable cohort's affine fit (17 models, 16 providers, leave-provider-out RMSE 2.59, 95% provider-bootstrap interval [1.80, 3.30]). The kit maps both ends of the Full interval and adds the signed 2.5% and 97.5% held-provider residuals. Displayed JevBench scores and bounds are clipped to [0, 100]. The gap can be negative. Ordinal placement uses the eligible open capability board and assumes the cost and latency caps are met. Coverage on future kit runs is unvalidated.
 
-The AA map describes the historical decision-model snapshot in its source label. JevBench uses its eligible open capability board and assumes that the entrant meets the cost and latency caps. Its range describes a transfer across different draws. Neither cross-index range has a prospective coverage guarantee.
+AA DI lists When2Call, HLE and O*NET among its components; this kit measures those three families (PV-W2C, PV-HLE, PV-ONET); its other components are not covered here.
+
+### Optional private-style dev set
+
+Add `PV-OWN` to the family list to run the public v5.1 dev set in this checkout. Install NumPy for this option and put the repository's `src` directory on `PYTHONPATH`. From the yardstick directory:
+
+```bash
+PYTHONPATH=../../src python3 -m reax_yardstick run --model org/model@revision --engine-url http://127.0.0.1:8000 \
+    --families PV-W2C,PV-OWN --out own-check
+python3 -m reax_yardstick direction --out own-check
+```
+
+PV-OWN has weight zero in the composite. Each question uses the v5.1 renderer, including position codes and the extra IDK option when applicable. The yardstick reads code log-likelihoods, applies the v5 temperature and maps probabilities back to the original option keys. This is a local causal readout. The report shows the reference scorer's raw T (180 items) and N (120 items) with SEs from 400 fixed-seed item bootstraps stratified by task type. Partial runs show coverage only. All 300 dev items are public; 99 carry the dev set's formal freshness flag. Do not train on these items. [Dev set and sources](../../eval-v5/devset-v1/DEV-CARD.md) · [Format and scoring](../../eval-v5/devset-v1/FORMAT.md)
 
 ### Reproducing a result
 
@@ -181,7 +189,7 @@ To reproduce the published-score calibration and example with Python 3.10+ and t
 
 ```bash
 python3 calibration/fit_direction.py --table hfdi-detail-table.csv --index hf-index.json
-python3 calibration/published_example.py --index hf-index.json --reax-index reax14-public-index.json --out example
+python3 calibration/published_example.py --index hf-index.json --reax-index reax14-public-index.json --architecture dense --out example
 ```
 
 ## Separate public development roster

@@ -179,6 +179,12 @@ class TestEndToEnd(unittest.TestCase):
             self.assertEqual(out["families"][fam]["n"], 80)
             self.assertEqual(out["quality"][fam]["n_error"], 0)
             self.assertTrue(30 < out["families"][fam]["mean"] < 95, out["families"][fam])
+        self.assertNotIn("aa_public", out)
+        from reax_yardstick.common import AA_COVERAGE
+        for artifact in ("summary.md", "yardstick.json"):
+            rendered = (self.tmp / "run" / artifact).read_text()
+            self.assertEqual(rendered.count(AA_COVERAGE), 1)
+            self.assertNotRegex(rendered.replace(AA_COVERAGE, ""), r"(?i)\bAA\b|artificial analysis")
         w = out["weights_used"]
         self.assertAlmostEqual(w["PV-W2C"], 0.5)
         self.assertAlmostEqual(out["composite"], 0.5 * out["families"]["PV-W2C"]["mean"] + 0.5 * out["families"]["PV-ONET"]["mean"])

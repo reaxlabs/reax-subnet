@@ -98,10 +98,10 @@ def quantile(values, q):
     return ordered[math.ceil(q*len(ordered))-1]
 
 
-def calibrate_full(rows, features):
+def calibrate(rows, features, target):
     groups = defaultdict(list)
     for r in rows:
-        groups[provider(r)].append([1., *(100*float(r["pub_"+i]) for i in features), float(r["full"])])
+        groups[provider(r)].append([1., *(100*float(r["pub_"+i]) for i in features), float(r[target])])
     all_rows = [r for g in groups.values() for r in g]
     top_cut = max(r[-1] for r in all_rows) - 3.
     total = outer_product_sum(all_rows)
@@ -169,8 +169,8 @@ def main():
         parser.error("table does not match the pinned board")
     for row in rows:
         record = lookup[row["engine"]]
-        if float(row["full"]) != record["v03"]["v"]:
-            parser.error("table contains a different Full score from the pinned board")
+        if float(row["full"]) != record["v03"]["v"] or float(row["pub"]) != record["v03"]["pub"]:
+            parser.error("table contains a different aggregate score from the pinned board")
         for i in board["benchmarks"]:
             for prefix, field in (("pub_", "skill"), ("priv_", "combined")):
                 value = row.get(prefix+i)
@@ -200,7 +200,8 @@ def main():
     features = [i for i in sorted(default,key=int) if catalog[i].get("metric")=="accuracy"
                 and catalog[i].get("area") and all(r.get("pub_"+i) for r in rows)]
     result = {"schema_version":1, "index_sha256":PIN, "table_sha256":hashlib.sha256(args.table.read_bytes()).hexdigest(),
-              "benchmarks":catalog, "full":calibrate_full(rows,features)}
+              "benchmarks":catalog, "full":calibrate(rows,features,"full"),
+              "public":calibrate(rows,features,"pub")}
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False)+"\n")
     print(json.dumps(result["full"]["validation"], sort_keys=True))
 

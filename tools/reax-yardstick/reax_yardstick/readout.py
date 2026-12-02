@@ -126,43 +126,48 @@ class Client:
 
 
 # ------------------------------------------------------------------------------------------------ fast readout
+def label_scores(client, messages, labels):
+    post = client.post
+    cache = client.labels_cache
+    prompt = post('/tokenize', {'model': client.model, 'messages': messages, 'add_generation_prompt': True})['tokens']
+    for label in labels:
+        if label not in cache:
+            cache[label] = post('/tokenize', {'model': client.model, 'prompt': label, 'add_special_tokens': False})['tokens']
+        if not cache[label]:
+            raise ValueError('empty label tokenization')
+    nodes = {}
+    for label in labels:
+        suffix = cache[label]
+        for j, token in enumerate(suffix):
+            nodes.setdefault(tuple(suffix[:j]), set()).add(token)
+    values = {}
+    for prefix, tokens in nodes.items():
+        payload = {'model': client.model, 'prompt': prompt + list(prefix), 'max_tokens': 1, 'temperature': 0, 'logprobs': 0,
+                   'logprob_token_ids': sorted(tokens), 'return_tokens_as_token_ids': True, 'ignore_eos': True,
+                   'skip_special_tokens': False, 'add_special_tokens': False}
+        result = post('/v1/completions', payload)
+        top = result['choices'][0]['logprobs']['top_logprobs'][0]
+        for token in tokens:
+            key = 'token_id:' + str(token)
+            v = top.get(key)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ValueError('missing explicit next-token label logprob ' + key)
+            values[prefix, token] = v
+    scores = [sum(values[tuple(cache[label][:j]), t] for j, t in enumerate(cache[label])) for label in labels]
+    return scores
+
+
 def fast_score(client, row, style):
     """Answers for one request row. `row` must already be hf_wire()d for style "hf"."""
     if style == 'hf':
         system, render = SYSTEM_PROMPT, render_prompt
     else:
         system, render = LABEL_SYSTEM, render_prompt_aa
-    post = client.post
     answers = {}
-    cache = client.labels_cache
     for qid, q in row['questions'].items():
         labels = ['false', 'true'] if q['type'] == 'noul' else list(q['criteria'])
         messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': render(row['state'], q)}]
-        prompt = post('/tokenize', {'model': client.model, 'messages': messages, 'add_generation_prompt': True})['tokens']
-        for label in labels:
-            if label not in cache:
-                cache[label] = post('/tokenize', {'model': client.model, 'prompt': label, 'add_special_tokens': False})['tokens']
-            if not cache[label]:
-                raise ValueError('empty label tokenization')
-        nodes = {}
-        for label in labels:
-            suffix = cache[label]
-            for j, token in enumerate(suffix):
-                nodes.setdefault(tuple(suffix[:j]), set()).add(token)
-        values = {}
-        for prefix, tokens in nodes.items():
-            payload = {'model': client.model, 'prompt': prompt + list(prefix), 'max_tokens': 1, 'temperature': 0, 'logprobs': 0,
-                       'logprob_token_ids': sorted(tokens), 'return_tokens_as_token_ids': True, 'ignore_eos': True,
-                       'skip_special_tokens': False, 'add_special_tokens': False}
-            result = post('/v1/completions', payload)
-            top = result['choices'][0]['logprobs']['top_logprobs'][0]
-            for token in tokens:
-                key = 'token_id:' + str(token)
-                v = top.get(key)
-                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-                    raise ValueError('missing explicit next-token label logprob ' + key)
-                values[prefix, token] = v
-        scores = [sum(values[tuple(cache[label][:j]), t] for j, t in enumerate(cache[label])) for label in labels]
+        scores = label_scores(client, messages, labels)
         probs = normalized(scores)
         if q['type'] == 'noul':
             answers[qid] = {'type': 'noul', 'noul': probs[1]}
@@ -174,6 +179,15 @@ def fast_score(client, row, style):
 
 def answer_row(client, row, style):
     """One item through the readout, with the same post-processing as the preview's pool runner."""
+    if style == 'own':
+        from .own import reference_scorer
+        softmax = reference_scorer().P.softmax_t
+        answers = []
+        for q in row["questions"]:
+            messages = [{"role": "system", "content": q["system"]}, {"role": "user", "content": q["user"]}]
+            scores = label_scores(client, messages, q["codes"])
+            answers.append(dict(zip(q["keys"], softmax(scores))))
+        return {"probs": answers[0] if len(answers) == 1 else answers}
     if style == 'hf':
         wired = hf_wire(row)
         return restore_scores(row, validate(wired['questions'], fast_score(client, wired, 'hf')))

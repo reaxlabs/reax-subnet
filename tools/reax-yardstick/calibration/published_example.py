@@ -16,6 +16,7 @@ def main():
     parser.add_argument("--index", required=True, type=Path)
     parser.add_argument("--reax-index", required=True, type=Path)
     parser.add_argument("--crossindex", type=Path, default=direction_refs.REFS_DIR/"crossindex.json")
+    parser.add_argument("--architecture", choices=["dense", "moe"], help="architecture of the selected model")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     idx = direction_refs.pinned_json(direction_refs.HF_URL, direction_refs.HF_SHA256, local_path=args.index)
@@ -27,7 +28,7 @@ def main():
         board, refs, notes = direction_refs.load_references(path)
     notes.insert(0, "Published-score example. Inputs are HF's published public skills, with no kit or model execution. "
                     "Item counts, kit scores and sampling SEs are unavailable. The estimated position uses the "
-                    "other entries on the pinned board. This illustration uses the fitted coefficients and is in-sample.")
+                    "other entries on the pinned HF board. The JevBench reference distribution has no model IDs. This illustration uses the fitted coefficients and is in-sample.")
     board["entries"] = [r for r in board["entries"] if r["id"] != args.model]
     rows = {i:{"score":None, "n":None, "se":None, "public":v["public"], "public_se":None,
                "sample_noise":0., "indicative_only":False, "kind":"public-test", "metric_basis":"published HF public skill"}
@@ -35,7 +36,9 @@ def main():
     cal = json.loads((direction_refs.REFS_DIR/"hf-calibration.json").read_text())
     run = {"model":args.model,"provenance":{**provenance.unknown_run(None),
                                             "capture":"published aggregate illustration; no local model run"}}
-    report = direction.make_report(run,rows,cal,board,refs,notes,args.crossindex)
+    params = entrant["meta"].get("served_params")
+    report = direction.make_report(run, rows, cal, board, refs, notes, args.crossindex,
+                                   params / 1e9 if params else None, args.architecture, entrant["v03"]["pub"])
     args.out.mkdir(parents=True,exist_ok=True)
     atomic_write_json(args.out/"direction.json",report)
     atomic_write_text(args.out/"direction.md",direction.md(report))

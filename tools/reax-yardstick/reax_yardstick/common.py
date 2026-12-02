@@ -6,6 +6,10 @@ import os
 from pathlib import Path
 
 
+AA_COVERAGE = ("AA DI lists When2Call, HLE and O*NET among its components; this kit measures "
+               "those three families (PV-W2C, PV-HLE, PV-ONET); its other components are not covered here.")
+
+
 def sha256_text(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
