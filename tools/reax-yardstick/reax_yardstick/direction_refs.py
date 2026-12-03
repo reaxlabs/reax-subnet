@@ -52,7 +52,9 @@ def pinned_json(url, sha256, cache_dir=None, local_path=None):
 def benchmark_scores(benchmarks):
     return {str(id_): {
         "public": None if row.get("skill") is None else 100 * row["skill"],
+        # Schema version 1 uses `private` for the Full index combined component.
         "private": None if row.get("combined") is None else 100 * row["combined"],
+        **({"private_test": 100 * row["private_eq"]} if row.get("private_eq") is not None else {}),
     } for id_, row in benchmarks.items()}
 
 
@@ -120,7 +122,7 @@ def load_references(path=None):
         check_score(entry["full"])
     for ref in [leader, *references]:
         for values in ref["benchmarks"].values():
-            for scale in ("public", "private"):
+            for scale in ("public", "private", "private_test"):
                 if values.get(scale) is not None:
                     check_score(values[scale], private=(scale == "private"))
     return board, [leader, *references], notes

@@ -98,7 +98,8 @@ def compare(rows, calibration, references):
     top = references[0]
     for i, row in rows.items():
         bench = calibration["benchmarks"].get(i, {})
-        row.update(name=bench.get("name",i), hf_metric=bench.get("metric"), expected_private=None,
+        row.update(name=bench.get("name",i), hf_metric=bench.get("metric"),
+                   expected_combined=None, expected_private=None,
                    impact=None, public_upper_line=None, public_score_warning=None,
                    references={ref["id"]:ref.get("benchmarks", {}).get(i, {}) for ref in references})
         public, twin = row["public"], bench.get("twin")
@@ -114,7 +115,8 @@ def compare(rows, calibration, references):
         sd = twin["residual_sd"]
         radius = 1.96 * math.hypot(sd, twin["slope"]*row["sample_noise"])
         bounds = [predicted-radius, predicted+radius]
-        row["expected_private"] = {"estimate":predicted, "interval":bounds}
+        row["expected_combined"] = {"estimate":predicted, "interval":bounds}
+        row["expected_private"] = row["expected_combined"]  # Legacy JSON field.
         leader = row["references"][top["id"]].get("private")
         w = bench.get("full_weight",0.)
         if leader is not None and w > 0:
@@ -270,7 +272,7 @@ def md(report):
                   "", "Score ranges combine published-score validation error and estimated item sampling uncertainty. "
                   "Coverage on kit runs is unvalidated. Ordinal places count individual board entries. "
                   "HF also groups scores within 0.9 points of each group leader.",
-                  "", "## Largest gaps to #1", "", "Positive values estimate recoverable Full points from one same-skill twin, "
+                  "", "## Largest gaps to #1", "", "Positive values estimate recoverable Full points from one combined same-skill component, "
                   "holding other benchmarks and new domains fixed. A range crossing zero leaves the direction uncertain.",
                   "", practice_direction(report), "", "| Benchmark | Expected Full-point gap [interval] | Evidence |", "|---|---:|---|"])
     rows = report["benchmarks"]
@@ -278,19 +280,20 @@ def md(report):
         row = rows[i]
         lines.append(f"| {row['name']} ({i}) | {estimate(row['impact'])} | {quality(row)} |")
     if not report["largest_gaps"]:
-        lines.append("| No comparable private twins | — | — |")
+        lines.append("| No comparable same-skill components | — | — |")
     lines.extend(["", "## PV-HF benchmark breakdown", "",
                   "Kit score is mean item correctness (0–100). Public skill applies HF chance correction to the available "
-                  "sample metric. Reference columns give published public skill / private twin (0–100). "
-                  "A dash means unavailable. Private estimates use an approximate 95% prediction interval.",
-                  "", "| Benchmark | Source | Kit score | n | SE | Sample public skill [interval] | Expected private [interval] | "
+                  "sample metric. Reference columns give published public skill / private test / combined component. "
+                  "The private test is the score in HF’s All benchmarks table. The combined component blends public "
+                  "and private scores for the index. A dash means unavailable. Combined estimates use an approximate 95% prediction interval.",
+                  "", "| Benchmark | Source | Kit score | n | SE | Sample public skill [interval] | Expected combined [interval] | "
                   + " | ".join(r["name"] for r in report["references"])+" | Evidence |",
                   "|---|---|---:|---:|---:|---:|---:|"+"---:|"*len(report["references"])+"---|"])
     for i,row in sorted(rows.items(), key=lambda p:int(p[0])):
         ref_text = []
         for ref in report["references"]:
             vals = row["references"][ref["id"]]
-            ref_text.append(f"{fmt(vals.get('public'))} / {fmt(vals.get('private'))}")
+            ref_text.append(" / ".join(fmt(vals.get(key)) for key in ("public", "private_test", "private")))
         evidence = quality(row)+" · "+row["metric_basis"]
         public_text = fmt(row["public"])
         if row.get("public_interval"):
@@ -298,7 +301,7 @@ def md(report):
         if row.get("public_score_warning"):
             evidence += " · "+row["public_score_warning"]
         lines.append(f"| {row['name']} ({i}) | public-test | {fmt(row['score'])} | {row['n'] if row['n'] is not None else '—'} "
-                     f"| {fmt(row['se'])} | {public_text} | {estimate(row['expected_private'])} | "
+                     f"| {fmt(row['se'])} | {public_text} | {estimate(row['expected_combined'])} | "
                      +" | ".join(ref_text)+f" | {evidence} |")
     lines.extend(["", "The public-score check compares each benchmark with the level measured on the other public benchmarks. Only HF measures the actual private twin.",
                   "", "## Families", ""])

@@ -66,6 +66,9 @@ class TestDirection(unittest.TestCase):
         self.assertIn("synthetic public-only fixture",markdown)
         self.assertEqual(["25","28"],result["largest_gaps"])
         a,b = (result["benchmarks"][key] for key in ("25","28"))
+        self.assertEqual(a["expected_combined"], a["expected_private"])
+        self.assertIn("Expected combined [interval]", markdown)
+        self.assertIn("90.00 / 81.00 / 95.00", markdown)
         self.assertEqual(13.,a["impact"]["estimate"])
         self.assertEqual(a["references"]["reax-1.4"]["public"],85.)
         self.assertIsNone(a["se"])
@@ -169,13 +172,14 @@ class TestDirection(unittest.TestCase):
 
     def test_pinned_board_extraction_additional_engine_and_no_double_conversion(self):
         index = {"models":[{"engine":"a", "name":"A", "v03":{"v":75.},
-                            "benchmarks":{"25":{"skill":.89, "combined":1.001}}}],
+                            "benchmarks":{"25":{"skill":.89, "combined":1.001, "private_eq":.768}}}],
                  "jev":{"engine":"b", "name":"B", "v03":{"v":65.},
                         "benchmarks":{"25":{"skill":0., "combined":.42}}}}
         atomic_write_json(self.out/"options.json",{"schema_version":1,"hf_index":"board.json","hf_engines":["b"]})
         with patch.object(direction_refs,"pinned_json",return_value=index):
             _, refs, notes = direction_refs.load_references(self.out/"options.json")
         self.assertAlmostEqual(refs[0]["benchmarks"]["25"]["private"],100.1)
+        self.assertAlmostEqual(refs[0]["benchmarks"]["25"]["private_test"],76.8)
         self.assertEqual(refs[1]["benchmarks"]["25"],{"public":0.,"private":42.})
         self.assertTrue(notes)
 
