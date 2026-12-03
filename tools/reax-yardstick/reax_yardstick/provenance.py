@@ -87,6 +87,22 @@ def collect_engine(base_url, model, api_key, engine_version, dtype, max_model_le
     }
 
 
+def collect_native(base_url, model, declared):
+    local = urlsplit(base_url).hostname in ("localhost", "127.0.0.1", "::1")
+    return {
+        "kit_commit": kit_commit(),
+        "engine": {"name": "REAX Engine", "version": declared["version"], "served_model": model},
+        "dtype": declared["dtype"],
+        "max_model_len": declared["max_model_len"],
+        "gpus": _gpus(local),
+        "gpu_scope": "local server host inventory" if local else "remote server",
+        "python_version": platform.python_version(),
+        "capture": "external native engine; runtime details declared by the operator",
+        "native_runtime": declared,
+        "setup_fidelity": "unknown",
+    }
+
+
 def item_set_hashes(loaded):
     hashes = {}
     for family, pairs in loaded.items():

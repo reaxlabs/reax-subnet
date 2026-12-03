@@ -112,11 +112,15 @@ class Client:
         self.labels_cache = {}
         self.prompt_token_lengths = []
         self.failure_kind = None
+        self.native = False
 
     def post(self, path, payload):
         headers = {'Content-Type': 'application/json'}
         if self.api_key:
-            headers['Authorization'] = 'Bearer ' + self.api_key
+            if self.native:
+                headers['X-S1M-Internal-Token'] = self.api_key
+            else:
+                headers['Authorization'] = 'Bearer ' + self.api_key
         req = urllib.request.Request(self.base + path, json.dumps(payload).encode(), headers)
         self.calls += 1
         try:
@@ -126,6 +130,18 @@ class Client:
                 return result
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors='replace')
+            if self.native:
+                try:
+                    error = json.loads(detail)
+                except ValueError:
+                    error = {}
+                if isinstance(error, dict) and exc.code == 422:
+                    description = error.get('error')
+                    message = description.get('message', '') if isinstance(description, dict) else ''
+                    code = error.get('code') or (description.get('code') if isinstance(description, dict) else None)
+                    if code == 'context_length' or 'maximum context length' in str(message).lower():
+                        self.failure_kind = 'context_exceeded'
+                raise RuntimeError(f'HTTP {exc.code}') from None
             raise RuntimeError(f'HTTP {exc.code}: {detail[:500]}') from exc
 
     def observe(self, path, payload, result):
@@ -134,6 +150,10 @@ class Client:
             return
         if path == '/tokenize' and 'messages' in payload and isinstance(result.get('tokens'), list):
             self.prompt_token_lengths.append(len(result['tokens']))
+        if path == '/v1/systemone' and len(payload['questions']) == 1:
+            usage = result.get('usage')
+            if isinstance(usage, dict) and type(usage.get('input_tokens')) is int and usage['input_tokens'] >= 0:
+                self.prompt_token_lengths.append(usage['input_tokens'])
         removed = result.get('num_truncated_tokens')
         if result.get('truncated') is True or (isinstance(removed, int) and removed > 0):
             self.failure_kind = 'truncated'
@@ -200,8 +220,47 @@ def fast_score(client, row, style):
     return {'answers': answers}
 
 
+def score_native(client, row):
+    body = client.post('/v1/systemone', {'state': row['state'], 'questions': row['questions']})
+    if body.get('model') != client.model:
+        raise ValueError('native server returned a different model name')
+    answers = body.get('answers')
+    if not isinstance(answers, dict) or set(answers) != set(row['questions']):
+        raise ValueError('native response must answer exactly all question keys')
+    normalized_answers = {}
+    for key, question in row['questions'].items():
+        answer = answers[key]
+        kind = question['type']
+        probabilities = answer.get('probabilities')
+        if not isinstance(probabilities, dict) or not probabilities:
+            raise ValueError('native answer needs an option probability distribution')
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0
+               for v in probabilities.values()):
+            raise ValueError('native option probability is invalid')
+        total = sum(probabilities.values())
+        if not 0.99 <= total <= 1.01:
+            raise ValueError('native option probabilities must sum to one')
+        probabilities = {label: value / total for label, value in probabilities.items()}
+        if kind == 'noul':
+            if set(probabilities) != {'false', 'true'}:
+                raise ValueError('native binary answer has incompatible keys')
+            normalized_answers[key] = {'type': kind, 'noul': probabilities['true']}
+        else:
+            criteria = question['criteria']
+            if isinstance(criteria, list):
+                criteria = {str(i): label for i, label in enumerate(criteria)}
+            if set(probabilities) != set(criteria):
+                raise ValueError('native response has incompatible option keys')
+            largest = max(probabilities, key=probabilities.get)
+            field = 'score' if kind == 'score' else 'choice'
+            normalized_answers[key] = {'type': kind, field: largest, 'probabilities': probabilities}
+    return {'answers': normalized_answers}
+
+
 def answer_row(client, row, style):
     """One item through the readout, with the same post-processing as the preview's pool runner."""
+    if getattr(client, 'native', False):
+        return score_native(client, row)
     if style == 'own':
         from .own import reference_scorer
         softmax = reference_scorer().P.softmax_t
