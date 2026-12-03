@@ -5,7 +5,7 @@
   python3 -m reax_yardstick verify-items [--di-suite PATH ...] [--hle PATH|hub]   # check every item hash, no model
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import json
 import re
@@ -181,12 +181,19 @@ def cmd_score(a):
 
 def cmd_direction(a):
     from .direction import write_direction
+    from .paired import finite_margin
     out = Path(a.out)
     if not out.is_dir():
         raise SystemExit(f"run directory does not exist: {out}")
+    parent = Path(a.parent) if a.parent else None
+    if (parent is None) != (a.margin is None):
+        raise SystemExit("direction requires --parent and --margin together")
+    if parent is not None and (not parent.is_dir() or parent.samefile(out)):
+        raise SystemExit("--parent must be a different local run directory")
     try:
-        with output_lock(out):
-            report = write_direction(out, a.refs, a.params_b, a.architecture)
+        margin = finite_margin(a.margin) if parent is not None else None
+        with output_lock(out), (output_lock(parent) if parent is not None else nullcontext()):
+            report = write_direction(out, a.refs, a.params_b, a.architecture, parent=parent, margin=margin)
             print(json.dumps(report, indent=2, allow_nan=False) if a.json else (out / "direction.md").read_text(), end="\n" if a.json else "")
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise SystemExit(f"direction: {exc}") from None
@@ -236,6 +243,8 @@ def main(argv=None):
     d.add_argument("--refs", help="reference configuration JSON")
     d.add_argument("--params-b", type=float, help="total model parameters in billions for JevBench eligibility")
     d.add_argument("--architecture", choices=["dense", "moe"], help="model architecture for JevBench eligibility")
+    d.add_argument("--parent", help="directory of a completed local Yardstick run for the declared parent")
+    d.add_argument("--margin", type=float, help="required lift over the parent in composite points; use with --parent")
     d.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     d.set_defaults(fn=cmd_direction)
     v = sub.add_parser("verify-items", help="load every item and check its hash (no model needed)")

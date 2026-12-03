@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from . import direction_refs as refs
-from . import diagnostics, items, provenance
+from . import diagnostics, items, paired, provenance
 from .common import AA_COVERAGE, atomic_write_json, atomic_write_text, read_json
 from .public_profile import overall_level, unusually_high, upper_line
 
@@ -251,6 +251,8 @@ def md(report):
             lines.append(f"| {name} | — | — | {pos['reason']} |")
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
                   *[s+"\n" for s in report["notes"]]])
+    if "paired_comparison" in report:
+        lines.extend(paired.markdown(report["paired_comparison"], report["paired_parent"]))
     public = report["cohort"]["hf_public"]
     if public["available"]:
         lines.extend(["", f"HF Public ({public['basis']}): {estimate(public)}."])
@@ -345,7 +347,7 @@ def quality(row):
     return "indicative only" if row["indicative_only"] else "sample"
 
 
-def write_direction(out, refs_path=None, params_b=None, architecture=None):
+def write_direction(out, refs_path=None, params_b=None, architecture=None, *, parent=None, margin=None):
     out = Path(out)
     run = read_json(out/"yardstick.json")
     scores = read_json(out/"yardstick.items.json")
@@ -359,6 +361,13 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None):
     rows = aggregate_run(run,scores.get("PV-HF",{}),calibration)
     report = make_report(run,rows,calibration,board,references,notes,refs.REFS_DIR/"crossindex.json",
                          params_b, architecture)
+    if parent is not None:
+        parent_run = read_json(parent/"yardstick.json")
+        parent_scores = read_json(parent/"yardstick.items.json")
+        if not parent_run or not isinstance(parent_scores, dict):
+            raise ValueError("--parent requires yardstick.json and yardstick.items.json from a finished run")
+        report["paired_parent"] = {key: parent_run.get(key) for key in ("model", "revision", "provenance")}
+        report["paired_comparison"] = paired.comparison(run, scores, parent_run, parent_scores, margin)
     atomic_write_json(out/"direction.json", report)
     atomic_write_text(out/"direction.md", md(report))
     return report
