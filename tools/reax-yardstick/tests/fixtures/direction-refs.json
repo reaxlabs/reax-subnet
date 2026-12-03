@@ -7,7 +7,7 @@
       {"id": "b", "name": "Synthetic runner-up", "full": 65}
     ],
     "top_benchmarks": {
-      "25": {"public": 90, "private": 95},
+      "25": {"public": 90, "private": 95, "private_test": 81},
       "28": {"public": 80, "private": 85}
     }
   },

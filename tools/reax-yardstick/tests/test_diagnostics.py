@@ -1,4 +1,4 @@
-"""Offline diagnostic fixtures, including byte pins generated with the base kit at 08246e19."""
+"""Offline diagnostic fixtures with byte pins for scoring and direction output."""
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
@@ -212,6 +212,6 @@ BASE_HASHES = {
     "summary.md": "a65d94fb1c6e732dc9c6748dab35c59ced7e7b98d6918a9ecc65ef73fcabbb57",
     "yardstick.items.json": "708b6243c198059fd52c890595384fec6514c47706d44727c4852286d8409f67",
     "yardstick.json": "26db4a753c7bfb4c8d34f9877550558ff7f8d984de4a3ac3d87f44bf973a3d5f",
-    "direction.json": "51ffd7a30956c9f86d13cad0f58c4cc74fe55af80716d4c49d962c7f15d5736f",
-    "direction.md": "6c101175cc56dbc0c522ae229d9c9dea6ee9a205a2a9d6a14e6e3f0bcd481e4f",
+    "direction.json": "2691420e9ae4dfa698b1c7b4c03f785727e7a26fa1706157ee7db5becaf92c11",
+    "direction.md": "df24174ac2c44bf9b9d9af23200212d0e863a24e03fc42194177513738e9f94a",
 }
