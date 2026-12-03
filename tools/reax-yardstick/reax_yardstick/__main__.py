@@ -5,9 +5,10 @@
   python3 -m reax_yardstick verify-items [--di-suite PATH ...] [--hle PATH|hub]   # check every item hash, no model
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -67,10 +68,21 @@ def output_lock(out):
 
 def cmd_run(a):
     repo, revision = parse_model(a.model)
+    if a.concurrency is None:
+        a.concurrency = 1 if a.native_setup else 48
     if a.vllm and (not revision or not re.fullmatch(r"[0-9a-f]{40}", revision)):
         raise SystemExit("--vllm needs a pinned revision: --model org/repo@<commit sha>")
     if bool(a.engine_url) == bool(a.vllm):
         raise SystemExit("give exactly one of --engine-url URL or --vllm")
+    if a.native_setup:
+        if not a.engine_url or not revision or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise SystemExit("--native-setup needs --engine-url and a pinned model revision")
+        if not a.served_model_name or not a.engine_version or not a.dtype or not a.readout_dtype or not a.max_model_len:
+            raise SystemExit("--native-setup needs the served model name, engine version, model/readout dtype and context limit")
+        if "PV-OWN" in a.families.split(","):
+            raise SystemExit("PV-OWN uses its own prompt/readout and is unavailable with --native-setup")
+        if a.api_key:
+            raise SystemExit("for a native server use the S1M_INTERNAL_TOKEN environment variable")
     out = Path(a.out or f"yardstick-runs/{repo.replace('/', '--')}-{(revision or 'unpinned')[:12]}")
     with output_lock(out):
         return run_locked(a, repo, revision, out)
@@ -85,6 +97,13 @@ def run_locked(a, repo, revision, out):
                 "engine_url": a.engine_url, "vllm": bool(a.vllm), "served_model": served,
                 "max_model_len": max_model_len if a.vllm else None,
                 "items_manifest_sha256": runlib.items_manifest_sha256()}
+    native_runtime = None
+    if a.native_setup:
+        native_runtime = {
+            "setup": a.native_setup, "version": a.engine_version, "dtype": a.dtype,
+            "readout_dtype": a.readout_dtype, "max_model_len": max_model_len,
+        }
+        identity["native_runtime"] = native_runtime
     if "PV-OWN" in families:
         from .own import DEVSET_SHA
         identity["own_devset_sha256"] = DEVSET_SHA
@@ -106,6 +125,12 @@ def run_locked(a, repo, revision, out):
         raise SystemExit("no items loaded")
     engine = {"mode": "engine-url" if a.engine_url else "vllm", "readout": "fast next-token label logprobs", "concurrency": a.concurrency}
 
+    api_key = a.api_key
+    if native_runtime:
+        engine.update(mode="native-engine-url", readout="/v1/systemone", setup=a.native_setup,
+                      setup_fidelity="unknown")
+        api_key = os.environ.get("S1M_INTERNAL_TOKEN", "")
+
     hashes = {"manifest_sha256": identity["items_manifest_sha256"],
               "families": provenance.item_set_hashes(loaded)}
     atomic_write_json(meta_path, {**identity, **({"provenance": execution} if execution else {})})
@@ -114,8 +139,11 @@ def run_locked(a, repo, revision, out):
         nonlocal execution
         # A resume that makes no new model calls must preserve original acquisition details.
         if any(runlib.has_pending(fam, pairs, out, a.retry_errors) for fam, pairs in loaded.items()):
-            observed = provenance.collect_engine(base_url, served, a.api_key, a.engine_version,
-                                                 "bfloat16" if a.vllm else a.dtype, max_model_len, a.vllm)
+            if native_runtime:
+                observed = provenance.collect_native(base_url, served, native_runtime)
+            else:
+                observed = provenance.collect_engine(base_url, served, a.api_key, a.engine_version,
+                                                     "bfloat16" if a.vllm else a.dtype, max_model_len, a.vllm)
             if weight_quantization:
                 observed["weight_quantization"] = weight_quantization
             if execution is None and has_journals:
@@ -125,8 +153,9 @@ def run_locked(a, repo, revision, out):
         execution["item_set_hashes"] = hashes
         atomic_write_json(meta_path, {**identity, "provenance": execution})
         for fam, pairs in loaded.items():
-            print(runlib.run_family(fam, pairs, out, base_url, served, a.concurrency, a.timeout, a.api_key, a.retry_errors,
-                                    progress=lambda s: print(s, file=sys.stderr)), file=sys.stderr)
+            print(runlib.run_family(fam, pairs, out, base_url, served, a.concurrency, a.timeout, api_key, a.retry_errors,
+                                    progress=lambda s: print(s, file=sys.stderr), native=native_runtime is not None),
+                  file=sys.stderr)
 
         if a.symmetry:
             sym = out / "symmetry"
@@ -135,7 +164,8 @@ def run_locked(a, repo, revision, out):
                 style = "own" if fam == "PV-OWN" else itemlib.FAMILIES[fam]["style"]
                 probes = [(symmetry.permute(req, gold, style)[0], gold)
                           for req, gold in symmetry.sample(pairs, a.symmetry)]
-                runlib.run_family(fam, probes, sym, base_url, served, a.concurrency, a.timeout, a.api_key, a.retry_errors)
+                runlib.run_family(fam, probes, sym, base_url, served, a.concurrency, a.timeout, api_key, a.retry_errors,
+                                  native=native_runtime is not None)
                 sizes[fam] = a.symmetry
                 atomic_write_json(sym / "selected.json", sizes)
 
@@ -181,12 +211,19 @@ def cmd_score(a):
 
 def cmd_direction(a):
     from .direction import write_direction
+    from .paired import finite_margin
     out = Path(a.out)
     if not out.is_dir():
         raise SystemExit(f"run directory does not exist: {out}")
+    parent = Path(a.parent) if a.parent else None
+    if (parent is None) != (a.margin is None):
+        raise SystemExit("direction requires --parent and --margin together")
+    if parent is not None and (not parent.is_dir() or parent.samefile(out)):
+        raise SystemExit("--parent must be a different local run directory")
     try:
-        with output_lock(out):
-            report = write_direction(out, a.refs, a.params_b, a.architecture)
+        margin = finite_margin(a.margin) if parent is not None else None
+        with output_lock(out), (output_lock(parent) if parent is not None else nullcontext()):
+            report = write_direction(out, a.refs, a.params_b, a.architecture, parent=parent, margin=margin)
             print(json.dumps(report, indent=2, allow_nan=False) if a.json else (out / "direction.md").read_text(), end="\n" if a.json else "")
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise SystemExit(f"direction: {exc}") from None
@@ -208,7 +245,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="measure one model")
     r.add_argument("--model", required=True, help="org/repo@revision (revision = commit sha, as in a REAX commitment)")
-    r.add_argument("--engine-url", help="base URL of a running vLLM OpenAI-compatible server serving this model")
+    r.add_argument("--engine-url", help="base URL serving this model (vLLM or REAX with --native-setup)")
+    r.add_argument("--native-setup", help="setup of an external REAX /v1/systemone server")
+    r.add_argument("--readout-dtype", help="declared readout dtype of the external native server")
     r.add_argument("--vllm", action="store_true", help="download, normalise and serve the model with vLLM like the preview")
     r.add_argument("--vllm-bin", default="vllm")
     r.add_argument("--max-model-len", type=positive_int, help="context length (managed vLLM defaults to 16384)")
@@ -220,7 +259,7 @@ def main(argv=None):
     r.add_argument("--load-timeout", type=float, default=1800)
     r.add_argument("--served-model-name", default=None, help="model name the server expects (default: the repo id)")
     r.add_argument("--api-key", default="", help="bearer token for --engine-url, if your server needs one")
-    r.add_argument("--concurrency", type=int, default=48)
+    r.add_argument("--concurrency", type=positive_int, help="parallel requests (default 1 for native, 48 for vLLM)")
     r.add_argument("--timeout", type=float, default=120)
     r.add_argument("--retry-errors", action="store_true", help="ask failed items again on resume")
     r.add_argument("--out", default=None)
@@ -236,6 +275,8 @@ def main(argv=None):
     d.add_argument("--refs", help="reference configuration JSON")
     d.add_argument("--params-b", type=float, help="total model parameters in billions for JevBench eligibility")
     d.add_argument("--architecture", choices=["dense", "moe"], help="model architecture for JevBench eligibility")
+    d.add_argument("--parent", help="directory of a completed local Yardstick run for the declared parent")
+    d.add_argument("--margin", type=float, help="required lift over the parent in composite points; use with --parent")
     d.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     d.set_defaults(fn=cmd_direction)
     v = sub.add_parser("verify-items", help="load every item and check its hash (no model needed)")

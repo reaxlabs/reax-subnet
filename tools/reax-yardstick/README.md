@@ -1,8 +1,8 @@
 # REAX yardstick: measure your model yourself
 
-The yardstick runs your model on the **public part of our preview**. It uses the same prompts, the same readout, the
-same parsing and the same scoring code as the preview our validator computes for every entry that passes intake. One
-command gives you a score per family and the composite with the preview's weights, each with its standard error.
+The yardstick runs your model on the **public part of our preview**. It uses the preview's scoring with the stock vLLM
+readout or a compatible native REAX Engine server. One command gives you a score per family and the composite with the preview's weights, each with its
+standard error.
 
 **Placements are estimates, not results.**
 
@@ -31,6 +31,19 @@ preview's. The family means estimate the same thing.
 Every item is pinned by a hash of exactly what the model sees plus the gold answer (`items/*/index.jsonl`). The option
 order is part of the hash. An item whose text does not match is refused and listed, never scored with different text.
 
+## External native REAX Engine
+
+If you already operate a compatible REAX Engine server, use its `/v1/systemone` readout with the four preview families.
+
+```bash
+python3 -m reax_yardstick run --model 'org/model@FULL_COMMIT' \
+  --engine-url http://127.0.0.1:8741 --native-setup 'SETUP_NAME' \
+  --served-model-name 'NAME_RETURNED_BY_SERVER' --engine-version 'ENGINE_COMMIT' \
+  --dtype 'MODEL_DTYPE' --readout-dtype 'READOUT_DTYPE' --max-model-len CONTEXT_LIMIT
+```
+
+Set `S1M_INTERNAL_TOKEN` in your environment if your server requires it. This mode sends structured questions to the server's own prompt and readout. It records the declared setup details and checks the returned model name. Official setup equivalence is reported as unknown until the engine, runtime and model revision can be independently verified. Use the published [setup list](https://reax.co/competitions/generalist/list/) when selecting your serving configuration. The optional local `PV-OWN` family uses a separate renderer and is unavailable in this mode.
+
 ## Requirements
 
 * Python 3.10+ on Linux or macOS. The yardstick itself uses only the standard library.
@@ -49,7 +62,7 @@ python3 -m reax_yardstick run --model <org>/<repo>@<revision> --vllm \
     --di-suite <path to the rebuilt suite> --hle <path to cais/hle test parquet>
 ```
 
-`--vllm` downloads the pinned revision and normalises it to a text-only causal LM, as the preview does. It then serves
+`--vllm` downloads the pinned revision and normalises it to a text-only causal LM, as the stock preview does. It then serves
 it with the preview's vLLM flags (BF16, max model length 16,384, prefix caching, seed 0) and stops the server at the
 end. If you already serve the model yourself:
 
@@ -57,6 +70,10 @@ end. If you already serve the model yourself:
 python3 -m reax_yardstick run --model <org>/<repo>@<revision> --engine-url http://127.0.0.1:8000 \
     --di-suite <suite> --hle <hle.parquet>
 ```
+
+Both modes use the stock vLLM readout. Use these commands for vLLM-compatible measurements. A model scored with a
+native readout in the competition needs that same native serving path for an official-setup comparison. Use the
+external native mode above when you have its exact approved engine and serving setup.
 
 `--served-model-name` sets the name your server expects; the default is the repo id. Without `--di-suite` or `--hle`, those families are
 skipped. The composite then uses the families you ran, with the weights renormalised, and the report says
@@ -127,6 +144,37 @@ python3 -m reax_yardstick run --model org/model@revision --engine-url http://127
 python3 -m reax_yardstick direction --out expanded
 ```
 
+### Compare with your declared parent
+
+Run your candidate and parent on the same public Yardstick selection. Use the same family list, `--limit`, and
+PV-HF and PV-HLE inputs. Give them separate output directories and retain each run's observed serving configuration.
+
+```bash
+python3 -m reax_yardstick direction --out yardstick-runs/candidate \
+    --parent yardstick-runs/declared-parent --margin 0.5
+```
+
+The report shows the candidate-minus-parent lift in Yardstick composite points, a 95% paired interval, and
+**probability that this clears the margin**. That probability is the fraction of 2,000 fixed-seed paired resamples
+whose lift is strictly above the supplied margin, conditional on the observed public groups and serving setups.
+The reported probability applies to this public kit measurement.
+
+Calls to `direction` without `--parent` write the original report. With both `--parent` and `--margin`, the JSON adds
+`paired_parent` and `paired_comparison`. The latter contains status, reason, lift and interval in points, margin,
+strict clearance probability on 0–1, item and group counts, method and replicate count. The
+`official_setup_parity` field reports the candidate and parent separately. Local run files capture serving
+metadata. Verification requires an originating official setup receipt for each model.
+
+The paired calculation uses the same per-item scores and family weights as the composite. It resamples groups
+within each family, keeping the candidate and parent together, and assumes independence across families.
+PV-ONET uses document groups. Fixed-roster PV-HF uses benchmark groups because the full case grouping is
+unavailable. On expanded PV-HF the pinned roster samples one request per case group. HLE and When2Call use
+item IDs. Both item files must match their own run reports for every weighted family. If both runs omit a
+family, weights are renormalized over the shared measured families. Every included family requires identical,
+fully scored item support. PV-OWN keeps its separate zero-weight diagnostic.
+The report withholds uncertainty on singleton-group families and entirely flat resamples. Small samples and
+benchmark clusters leave substantial uncertainty about new items.
+
 ### Reading the numbers
 
 This example uses Sieve-31B-v3's **published public benchmark scores** as input. The HF Full and JevBench rows show estimated positions. The VAST row gives the contribution if its combined same-skill component reached the pinned HF leader's score.
@@ -145,9 +193,32 @@ The example uses the fitted map on an entry in its training table. Item counts a
 - **Position.** Eighteen public accuracy benchmarks available on the default roster predict HF Full. All 18 need a scored sample. The ridge fit beat a regression on their mean in leave-one-publisher-out validation (RMSE 3.89 versus 6.69). Nested selection over 346 entries from 173 publishers yielded RMSE 3.89 [3.38, 4.41]. Top-band Kendall τ-b was 0.31 [−0.28, 0.85] for the 13 entries within three points of the leader. Brackets on these diagnostics are 95% publisher-bootstrap intervals. Several features correlate, so the fitted coefficients are unsuitable as training priorities.
 - **Intervals and ranks.** The Full range combines the 95th percentile of absolute held-out error (8.54 points) with an approximate 1.96-SE sampling margin across independent benchmarks. To avoid a false zero at singleton or unanimous samples, sampling uncertainty uses at least `50 / sqrt(n)` raw percentage points before chance correction. Predictions have been validated on published public vectors. Empirical coverage on yardstick samples is unknown. The rank range inserts the score limits among all pinned Full scores, including endpoints tied at an equal score. HF also publishes tie groups with a 0.9-point threshold.
 
+### Where the HF surrogate tracks private scores
+
+In a 3 December 2026 development check, the top band contained the 13 models within three HF Full points of the
+published leader. Only the matched models in the table enter each comparison. Kendall τ-b measures whether the
+surrogate preserved their ordering. RMSE measures point error on the published private-test scale.
+
+| Benchmark | Matched models | Private-test RMSE (points) | Rank agreement (Kendall τ-b) |
+|---|---:|---:|---:|
+| GPQA Diamond | 9 | 4.09 | +0.722 |
+| MMLU-Pro | 8 | 3.49 | +0.691 |
+| Home appliance simulator | 6 | 6.54 | +0.467 |
+| POP909-CL | 7 | 8.52 | −0.333 |
+| VAST | 7 | 9.56 | −0.524 |
+| PhishNChips | 8 | 6.43 | −0.909 |
+
+GPQA Diamond and MMLU-Pro tracked these matched rankings better. VAST, POP909-CL and home appliances had the
+largest top-band point errors, and PhishNChips ranked these models in nearly reverse order. Use the weak
+families as diagnostics and retest any apparent gains on independently sourced examples. These small samples
+measure a surrogate against published HF aggregates. Window 2 kit and held-out agreement with the official
+order still needs a joined exact-revision cohort. [Published HF Decision Index and benchmark tables](https://huggingface.co/spaces/multimodalart/jev-decision-index)
+
 ### References and offline use
 
 By default the kit downloads two aggregate files, verifies their SHA-256 on every read and caches them under `${XDG_CACHE_HOME:-~/.cache}/reax-yardstick/`. A mismatch stops the command. HF DI data comes from the public Space `multimodalart/jev-decision-index`, maintained by its authors, at revision `43c7f9b760d06fce7194575017c97ad8373b5e98`. It supplies the #1 entry, its private test scores and its combined components. No endorsement is implied. The public evidence linked by the REAX 1.4 model card supplies that model's public skills. It supplies no private twins. [Pinned HF index](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/43c7f9b760d06fce7194575017c97ad8373b5e98/data/index.json) · [REAX 1.4 model card](https://huggingface.co/decisionmodels/REAX-1.4) · [Pinned REAX public run](https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/blob/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json)
+
+**Companion tables.** [`refs/hf-kit-reference.csv`](refs/hf-kit-reference.csv) lists, per benchmark, the Karpo (tied for first, HF DI 0.4.1) public and private-test points and the REAX 1.4 public points (published 0.3 run), all in HF points (0–100). Columns name their edition; a blank value is unavailable, not zero, and private-test and combined values stay in separate columns. [Notes and sources](refs/HF-KIT-REFERENCE.md). [`refs/family-setups.csv`](refs/family-setups.csv) lists the official serving route for each setup. The current table marks native routes without verified parity as unavailable. Use the same verified setup for each member of a paired comparison. [Table](refs/FAMILY-SETUPS.md)
 
 Pass `--refs refs.json` to add explicit references or read local copies. Paths are relative to that file. Omit `hf_index` and `reax_index` to use the verified downloads. `hf_engines` selects extra entries by exact engine ID. Custom benchmark values use HF points and require a source.
 

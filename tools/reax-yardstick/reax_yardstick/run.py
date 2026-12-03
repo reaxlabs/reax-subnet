@@ -24,7 +24,8 @@ def has_answers(response):
 
 
 def finished_ids(rows, retry_errors):
-    return {r["run_id"] for r in latest_rows(rows) if r.get("status") == "ok" or not retry_errors}
+    return {r["run_id"] for r in latest_rows(rows)
+            if r.get("status") == "ok" or r.get("failure_kind") == "context_exceeded" or not retry_errors}
 
 
 def has_pending(fam, pairs, out_dir, retry_errors):
@@ -33,7 +34,8 @@ def has_pending(fam, pairs, out_dir, retry_errors):
     return any(g["id"] not in done for _, g in pairs)
 
 
-def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, timeout=120, api_key="", retry_errors=False, progress=None):
+def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, timeout=120, api_key="", retry_errors=False,
+               progress=None, *, native=False):
     """Answer every request of one family; append to <out>/<fam>/results.jsonl. Finished rows are not asked again;
     error rows are asked again only with retry_errors (the preview stops on errors; see README)."""
     style = "own" if fam == "PV-OWN" else itemlib.FAMILIES[fam]["style"]
@@ -46,6 +48,8 @@ def run_family(fam, pairs, out_dir, base_url, served_model, concurrency=48, time
 
     def one(row):
         client = Client(base_url, served_model, timeout=timeout, api_key=api_key)
+        if native:
+            client.native = True
         t = time.monotonic()
         result = {"run_id": row["_evaluation"]["run_id"], "started_utc": utc_now()}
         try:
