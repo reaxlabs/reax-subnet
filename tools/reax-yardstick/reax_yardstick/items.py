@@ -10,11 +10,14 @@ loaded or does not match is reported (never silently dropped, never scored with 
   PV-ONET 1,000 EvalSafe O*NET questions (Apache-2.0)                   -> text shipped in items/onet/
 Why two families ship only ids: see items/README.md and THIRD-PARTY.md.
 """
+import csv
 import hashlib
+import json
 import re
+from collections import defaultdict
 from pathlib import Path
 
-from .common import content_sha256, iter_jsonl, read_json
+from .common import content_sha256, iter_jsonl, open_text, read_json
 
 ITEMS_DIR = Path(__file__).resolve().parent.parent / "items"
 
@@ -41,7 +44,9 @@ def load_index(fam, items_dir=ITEMS_DIR):
 
 def subsample(ids, n, seed="reax-yardstick"):
     """First n ids in a seeded hash order (deterministic, machine independent)."""
-    if not n or n >= len(ids):
+    if n is not None and n < -1:
+        raise ValueError("item limit must be -1 or greater")
+    if n in (None, -1, 0) or n >= len(ids):
         return list(ids)
     return sorted(ids, key=lambda i: hashlib.sha256(f"{seed}|{i}".encode()).hexdigest())[:n]
 
@@ -92,6 +97,8 @@ def load_di(wanted, suite_paths, items_dir=ITEMS_DIR):
     README) and pick the PV-HF items by run id. Suite rows carry `state`, `questions`, `expected` and `_evaluation.run_id`."""
     index = {r["id"]: r for r in load_index("PV-HF", items_dir) if r["id"] in wanted}
     report = _new_report("PV-HF", len(index))
+    report["benchmark_ids"] = {rid: str(row["catalog_id"]) for rid, row in index.items() if "catalog_id" in row}
+    report["tracks"] = {rid: row.get("track") for rid, row in index.items()}
     if not suite_paths:
         report["missing"] = sorted(index)
         report["note"] = "no --di-suite given: PV-HF not loaded (rebuild the Decision Index public suite first, see README)"
@@ -121,6 +128,62 @@ def load_di(wanted, suite_paths, items_dir=ITEMS_DIR):
         _accept(index[rid], state, questions, expected, out, report)
     report["loaded"] = len(out)
     return out, report
+
+
+TUNE_ROSTER = ITEMS_DIR.parent / "tune" / "tune-roster.csv"
+
+
+def hf_benchmark_sample(n, roster=TUNE_ROSTER):
+    """Sample a fixed number of distinct case groups per benchmark and one request per group."""
+    groups = defaultdict(lambda: defaultdict(list))
+    with Path(roster).open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            groups[row["catalog_id"]][row["group_id"]].append(row)
+    sample = {}
+    for bid, cases in sorted(groups.items()):
+        selected = subsample(sorted(cases), n, f"reax-yardstick-hf-groups-v1|{bid}")
+        for group in selected:
+            by_id = {row["run_id"]: row for row in cases[group]}
+            rid = subsample(sorted(by_id), 1, f"reax-yardstick-hf-request-v1|{bid}|{group}")[0]
+            sample[rid] = by_id[rid]
+    return sample
+
+
+def load_di_sample(sample, suite_paths):
+    """Verify selected request bytes and upstream payload hashes against the shipped public roster."""
+    report = _new_report("PV-HF", len(sample))
+    report["benchmark_ids"] = {rid: row["catalog_id"] for rid, row in sample.items()}
+    report["tracks"] = {rid: row["track"] for rid, row in sample.items()}
+    if not suite_paths:
+        report["note"] = "no --di-suite given: expanded PV-HF not loaded (see README)"
+    found, mismatches = {}, set()
+    filenames = {row["upstream_file"] for row in sample.values()}
+    for path in _suite_files(suite_paths):
+        filename = Path(path).name.removesuffix(".gz")
+        if filename not in filenames:
+            continue
+        with open_text(path) as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                raw = line.rstrip("\r\n")
+                row = json.loads(raw)
+                ev = row.get("_evaluation") or {}
+                rid = ev.get("run_id")
+                spec = sample.get(rid)
+                if rid in found or spec is None or filename != spec["upstream_file"]:
+                    continue
+                if (ev.get("payload_sha256") != spec["payload_sha256"]
+                        or hashlib.sha256(raw.encode("utf-8")).hexdigest() != spec["upstream_row_sha256"]
+                        or not isinstance(row.get("expected"), dict)):
+                    mismatches.add(rid)
+                    continue
+                found[rid] = ({"state": row["state"], "questions": row["questions"], "_evaluation": {"run_id": rid}},
+                              {"id": rid, "answers": row["expected"]})
+    report["missing"] = sorted(set(sample) - found.keys() - mismatches)
+    report["hash_mismatch"] = sorted(mismatches - found.keys())
+    report["loaded"] = len(found)
+    return [found[rid] for rid in sorted(found)], report
 
 
 # ----------------------------------------------------------------------------------------- PV-HLE: cais/hle (gated)

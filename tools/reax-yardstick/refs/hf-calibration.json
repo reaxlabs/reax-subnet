@@ -1,0 +1,988 @@
+{
+  "benchmarks": {
+    "1": {
+      "area": "tools",
+      "chance": 0.2592,
+      "full_weight": 0.024653626666666664,
+      "gold": true,
+      "metric": "case exact accuracy",
+      "name": "BFCL",
+      "public_profile": {
+        "intercept": 46.670277884867154,
+        "n": 346,
+        "residual_sd": 13.488042413863559,
+        "slope": 0.8815603559011691
+      },
+      "twin": {
+        "intercept": -9.156794974004654,
+        "n": 346,
+        "residual_sd": 6.477460872591582,
+        "slope": 1.037810655100928
+      }
+    },
+    "10": {
+      "chance": 0.399,
+      "metric": "macro-F1",
+      "name": "SGD",
+      "public_profile": {
+        "intercept": 19.027062861387442,
+        "n": 297,
+        "residual_sd": 20.922579328777818,
+        "slope": 0.0480550331665968
+      }
+    },
+    "11": {
+      "area": "language",
+      "chance": 0.3085,
+      "full_weight": 0.0,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "ContractNLI",
+      "public_profile": {
+        "intercept": 21.15401216571572,
+        "n": 346,
+        "residual_sd": 13.246708855767464,
+        "slope": 0.9215616472003672
+      }
+    },
+    "12": {
+      "area": "language",
+      "chance": 0.3324,
+      "full_weight": 0.02241195,
+      "gold": true,
+      "metric": "macro-F1",
+      "name": "ANLI",
+      "public_profile": {
+        "intercept": -2.8789148125538873,
+        "n": 346,
+        "residual_sd": 8.72659378459719,
+        "slope": 1.0884918949596618
+      },
+      "twin": {
+        "intercept": 13.828801664974684,
+        "n": 346,
+        "residual_sd": 8.964907056746195,
+        "slope": 0.5903817647374314
+      }
+    },
+    "13": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "Boxoban",
+      "public_profile": {
+        "intercept": 0.0,
+        "n": 49,
+        "residual_sd": 0.0,
+        "slope": 0.0
+      }
+    },
+    "15": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "RTFM",
+      "public_profile": {
+        "intercept": 0.0,
+        "n": 49,
+        "residual_sd": 0.0,
+        "slope": 0.0
+      }
+    },
+    "16": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "ScienceWorld",
+      "public_profile": {
+        "intercept": 0.0,
+        "n": 49,
+        "residual_sd": 0.0,
+        "slope": 0.0
+      }
+    },
+    "17": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "Hanabi",
+      "public_profile": {
+        "intercept": 0.0,
+        "n": 49,
+        "residual_sd": 0.0,
+        "slope": 0.0
+      }
+    },
+    "19": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "Codenames",
+      "public_profile": {
+        "intercept": 0.0,
+        "n": 49,
+        "residual_sd": 0.0,
+        "slope": 0.0
+      }
+    },
+    "2": {
+      "area": "tools",
+      "chance": 0.1341,
+      "full_weight": 0.020544688888888888,
+      "gold": false,
+      "metric": "nDCG@10",
+      "name": "ToolRet",
+      "public_profile": {
+        "intercept": 31.527639274193607,
+        "n": 346,
+        "residual_sd": 9.457803820794998,
+        "slope": 0.5568530770233454
+      },
+      "twin": {
+        "intercept": 5.158143488752913,
+        "n": 346,
+        "residual_sd": 4.886498619003854,
+        "slope": 1.032925619070767
+      }
+    },
+    "20": {
+      "area": "arts",
+      "chance": 0.5,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "BPoMP",
+      "public_profile": {
+        "intercept": 9.630474499079895,
+        "n": 346,
+        "residual_sd": 17.645488645189474,
+        "slope": 1.3989795352255585
+      },
+      "twin": {
+        "intercept": 8.005049469227416,
+        "n": 346,
+        "residual_sd": 7.365826194548089,
+        "slope": 0.9254866159613397
+      }
+    },
+    "21": {
+      "area": "arts",
+      "chance": 0.5,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "Humicroedit",
+      "public_profile": {
+        "intercept": -1.1261350092743037,
+        "n": 346,
+        "residual_sd": 5.661804304564433,
+        "slope": 0.5173602709391101
+      },
+      "twin": {
+        "intercept": -0.7871424743117075,
+        "n": 346,
+        "residual_sd": 9.22220207354504,
+        "slope": 1.0839146612445325
+      }
+    },
+    "22": {
+      "area": "arts",
+      "chance": 0.0078,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "POP909",
+      "public_profile": {
+        "intercept": -18.283538861789488,
+        "n": 346,
+        "residual_sd": 22.074222272518586,
+        "slope": 1.3068583661089408
+      },
+      "twin": {
+        "intercept": 2.7391332356626172,
+        "n": 346,
+        "residual_sd": 5.251872812316946,
+        "slope": 0.7535737547857351
+      }
+    },
+    "23": {
+      "area": "arts",
+      "chance": 0.5,
+      "full_weight": 0.0,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "cfcolor",
+      "public_profile": {
+        "intercept": -3.9367923819059065,
+        "n": 346,
+        "residual_sd": 6.5701525700105385,
+        "slope": 0.6027458466519958
+      }
+    },
+    "24": {
+      "chance": 0.25,
+      "metric": "accuracy",
+      "name": "MMLU",
+      "public_profile": {
+        "intercept": 10.866165307578164,
+        "n": 346,
+        "residual_sd": 12.976689305728861,
+        "slope": 1.1318596089955757
+      }
+    },
+    "25": {
+      "area": "knowledge",
+      "chance": 0.25,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "GPQA Diamond",
+      "public_profile": {
+        "intercept": -7.036900824443521,
+        "n": 346,
+        "residual_sd": 8.434057141615586,
+        "slope": 0.6639163574510447
+      },
+      "twin": {
+        "intercept": 0.24303320644851922,
+        "n": 346,
+        "residual_sd": 8.003588205045695,
+        "slope": 0.8526732743933199
+      }
+    },
+    "26": {
+      "chance": 0.2502,
+      "metric": "accuracy",
+      "name": "ARC-Easy",
+      "public_profile": {
+        "intercept": 53.65484014975441,
+        "n": 297,
+        "residual_sd": 13.144534800798894,
+        "slope": 0.7573740260540147
+      }
+    },
+    "27": {
+      "chance": 0.2502,
+      "metric": "accuracy",
+      "name": "ARC-Challenge",
+      "public_profile": {
+        "intercept": 28.258825005697375,
+        "n": 297,
+        "residual_sd": 15.33289997369167,
+        "slope": 1.118782945418744
+      }
+    },
+    "28": {
+      "area": "knowledge",
+      "chance": 0.5,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "WinoGrande",
+      "public_profile": {
+        "intercept": -3.1960410123292533,
+        "n": 346,
+        "residual_sd": 11.403457012280743,
+        "slope": 1.3866961895075305
+      },
+      "twin": {
+        "intercept": 5.8228473118334065,
+        "n": 346,
+        "residual_sd": 10.968636474258576,
+        "slope": 0.6699394377573828
+      }
+    },
+    "29": {
+      "area": "language",
+      "chance": 0.25,
+      "full_weight": 0.02241195,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "HellaSwag",
+      "public_profile": {
+        "intercept": 27.168453792643298,
+        "n": 346,
+        "residual_sd": 13.997619936268594,
+        "slope": 1.16315095768321
+      },
+      "twin": {
+        "intercept": -3.731468176397456,
+        "n": 346,
+        "residual_sd": 10.746734417094567,
+        "slope": 1.02866336043065
+      }
+    },
+    "3": {
+      "area": "tools",
+      "chance": 0.0189,
+      "full_weight": 0.024653626666666664,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "API-Bank",
+      "public_profile": {
+        "intercept": 20.035133520022896,
+        "n": 346,
+        "residual_sd": 14.475740906622732,
+        "slope": 1.1113851547663116
+      },
+      "twin": {
+        "intercept": -5.385546569888717,
+        "n": 346,
+        "residual_sd": 9.35967406858268,
+        "slope": 1.0520535807282223
+      }
+    },
+    "30": {
+      "area": "knowledge",
+      "chance": 0.175,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "GSM8K",
+      "public_profile": {
+        "intercept": -17.084535844869507,
+        "n": 346,
+        "residual_sd": 14.718087086839477,
+        "slope": 1.3395423982936718
+      },
+      "twin": {
+        "intercept": 11.318705159047028,
+        "n": 346,
+        "residual_sd": 8.213289394074621,
+        "slope": 0.8720244792907864
+      }
+    },
+    "31": {
+      "area": "knowledge",
+      "chance": 0.0819,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "ChessBench",
+      "public_profile": {
+        "intercept": -2.9163184693804656,
+        "n": 346,
+        "residual_sd": 5.577016674454216,
+        "slope": 0.3156426060128626
+      },
+      "twin": {
+        "intercept": 2.3863395205651106,
+        "n": 346,
+        "residual_sd": 2.5438875828517644,
+        "slope": 0.3731745214579906
+      }
+    },
+    "32": {
+      "area": "knowledge",
+      "chance": 0.371,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "MuSR",
+      "public_profile": {
+        "intercept": 6.243697969058957,
+        "n": 346,
+        "residual_sd": 10.096407770644136,
+        "slope": 0.7526172064082931
+      },
+      "twin": {
+        "intercept": -6.777381732485072,
+        "n": 346,
+        "residual_sd": 12.08063707124555,
+        "slope": 0.6916641559518822
+      }
+    },
+    "33": {
+      "area": "knowledge",
+      "chance": 0.0131,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "case exact accuracy",
+      "name": "SATA-Bench",
+      "public_profile": {
+        "intercept": -1.3241139480359685,
+        "n": 346,
+        "residual_sd": 8.678974279180334,
+        "slope": 0.6494725393255344
+      },
+      "twin": {
+        "intercept": 1.287891025311282,
+        "n": 346,
+        "residual_sd": 8.979427523179986,
+        "slope": 0.83482005940303
+      }
+    },
+    "34": {
+      "name": "SimpleBench"
+    },
+    "36": {
+      "area": "retrieval",
+      "chance": 0.116,
+      "full_weight": 0.02209116,
+      "gold": true,
+      "metric": "nDCG@10",
+      "name": "BRIGHT",
+      "public_profile": {
+        "intercept": 10.184883358251817,
+        "n": 346,
+        "residual_sd": 6.545538815328164,
+        "slope": 0.4965770509966182
+      },
+      "twin": {
+        "intercept": 4.085306535613231,
+        "n": 346,
+        "residual_sd": 4.153744499355488,
+        "slope": 0.8444974956358355
+      }
+    },
+    "37": {
+      "area": "retrieval",
+      "chance": 0.2027,
+      "full_weight": 0.0184093,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "Amazon ESCI",
+      "public_profile": {
+        "intercept": 7.073242237689424,
+        "n": 346,
+        "residual_sd": 6.274262152174449,
+        "slope": 0.7077762597884141
+      },
+      "twin": {
+        "intercept": 1.8845735821608045,
+        "n": 346,
+        "residual_sd": 8.11897922755412,
+        "slope": 1.1129349019073187
+      }
+    },
+    "38": {
+      "area": "language",
+      "chance": 0.031,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "per-review F1",
+      "name": "ACOS",
+      "public_profile": {
+        "intercept": -6.991202867474364,
+        "n": 346,
+        "residual_sd": 11.443749415709952,
+        "slope": 0.8199783470791879
+      },
+      "twin": {
+        "intercept": 5.800796941644272,
+        "n": 346,
+        "residual_sd": 6.431715899096835,
+        "slope": 1.1905717116329007
+      }
+    },
+    "39": {
+      "area": "language",
+      "chance": 0.3201,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "FinEntity",
+      "public_profile": {
+        "intercept": 38.530676113538476,
+        "n": 346,
+        "residual_sd": 13.714051835811386,
+        "slope": 0.8660023914304086
+      },
+      "twin": {
+        "intercept": 12.806219262359058,
+        "n": 346,
+        "residual_sd": 8.934255931450544,
+        "slope": 0.4833319261492258
+      }
+    },
+    "4": {
+      "area": "retrieval",
+      "chance": 0.0127,
+      "full_weight": 0.02209116,
+      "gold": true,
+      "metric": "macro-F1",
+      "name": "BANKING77",
+      "public_profile": {
+        "intercept": 52.603204023711356,
+        "n": 346,
+        "residual_sd": 17.03694956995268,
+        "slope": 0.6029854835281775
+      },
+      "twin": {
+        "intercept": 5.77665898853374,
+        "n": 346,
+        "residual_sd": 10.499553497500884,
+        "slope": 0.8781422492467327
+      }
+    },
+    "40": {
+      "area": "language",
+      "chance": 0.2227,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "Sarcasm F1 \u00b7 track A, English",
+      "name": "iSarcasmEval",
+      "public_profile": {
+        "intercept": -5.855352821281997,
+        "n": 346,
+        "residual_sd": 10.905019331698854,
+        "slope": 0.927399543160006
+      },
+      "twin": {
+        "intercept": -2.2139637959962997,
+        "n": 346,
+        "residual_sd": 7.244469184600261,
+        "slope": 1.0277769196862625
+      }
+    },
+    "41": {
+      "area": "language",
+      "chance": 0.3333,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "VAST",
+      "public_profile": {
+        "intercept": 4.598539873616225,
+        "n": 346,
+        "residual_sd": 13.476946248079619,
+        "slope": 1.008793882145977
+      },
+      "twin": {
+        "intercept": 15.16710021575293,
+        "n": 346,
+        "residual_sd": 20.973739465581115,
+        "slope": 0.3217840029856582
+      }
+    },
+    "42": {
+      "area": "language",
+      "chance": 0.486,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "macro-F1",
+      "name": "NLI4CT",
+      "public_profile": {
+        "intercept": 5.06902007687124,
+        "n": 346,
+        "residual_sd": 9.891489798576512,
+        "slope": 1.0577081175710998
+      },
+      "twin": {
+        "intercept": -4.143045445108122,
+        "n": 346,
+        "residual_sd": 14.011659843502233,
+        "slope": 1.285040628550793
+      }
+    },
+    "43": {
+      "area": "knowledge",
+      "chance": 0.3697,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "CRUXEval",
+      "public_profile": {
+        "intercept": -15.156418946102534,
+        "n": 346,
+        "residual_sd": 21.432047295565827,
+        "slope": 1.2310841278112519
+      },
+      "twin": {
+        "intercept": 18.495983368411515,
+        "n": 346,
+        "residual_sd": 13.849879824255485,
+        "slope": 0.5156982773331545
+      }
+    },
+    "44": {
+      "area": "knowledge",
+      "chance": 0.5,
+      "full_weight": 0.014526263888888889,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "CLadder",
+      "public_profile": {
+        "intercept": -10.867818874400413,
+        "n": 346,
+        "residual_sd": 14.61684268984711,
+        "slope": 1.374910456880762
+      },
+      "twin": {
+        "intercept": 6.618393917475295,
+        "n": 346,
+        "residual_sd": 5.9905238416905355,
+        "slope": 0.83670187449917
+      }
+    },
+    "45": {
+      "area": "knowledge",
+      "chance": 0.1641,
+      "full_weight": 0.0,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "HLE",
+      "public_profile": {
+        "intercept": -1.5519571270121661,
+        "n": 346,
+        "residual_sd": 5.099561100036019,
+        "slope": 0.05340836160836463
+      }
+    },
+    "5": {
+      "area": "retrieval",
+      "chance": 0.006,
+      "full_weight": 0.02209116,
+      "gold": true,
+      "metric": "macro-F1",
+      "name": "CLINC150",
+      "public_profile": {
+        "intercept": 46.97178442144687,
+        "n": 346,
+        "residual_sd": 18.945913111343724,
+        "slope": 0.7941288442239385
+      },
+      "twin": {
+        "intercept": -5.654537989803785,
+        "n": 346,
+        "residual_sd": 10.49059382208699,
+        "slope": 0.8475878794072835
+      }
+    },
+    "50": {
+      "area": "arts",
+      "chance": 0.311,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "Habermas",
+      "public_profile": {
+        "intercept": 2.8064809483245803,
+        "n": 346,
+        "residual_sd": 10.991872064655524,
+        "slope": 0.5319619878587838
+      },
+      "twin": {
+        "intercept": 15.642022947032027,
+        "n": 346,
+        "residual_sd": 6.2074316650810015,
+        "slope": 0.2023129240286818
+      }
+    },
+    "51": {
+      "chance": 0.25,
+      "metric": "accuracy",
+      "name": "OpenBookQA"
+    },
+    "52": {
+      "chance": 0.2,
+      "metric": "accuracy",
+      "name": "CommonsenseQA"
+    },
+    "53": {
+      "chance": null,
+      "metric": "accuracy",
+      "name": "Support tickets"
+    },
+    "54": {
+      "chance": 0.5,
+      "metric": "accuracy",
+      "name": "Phishing gradient"
+    },
+    "55": {
+      "chance": 0.5,
+      "metric": "accuracy",
+      "name": "Email spam"
+    },
+    "56": {
+      "area": "retrieval",
+      "chance": 0.5,
+      "full_weight": 0.0184093,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "PhishNChips",
+      "public_profile": {
+        "intercept": -8.241797170703677,
+        "n": 346,
+        "residual_sd": 21.757451919812755,
+        "slope": 1.2906953635191731
+      },
+      "twin": {
+        "intercept": 12.14590590297378,
+        "n": 346,
+        "residual_sd": 17.77106559287933,
+        "slope": 0.6001187359748122
+      }
+    },
+    "57": {
+      "area": "knowledge",
+      "chance": 0.1109,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "MMLU-Pro",
+      "public_profile": {
+        "intercept": -3.65136889271367,
+        "n": 346,
+        "residual_sd": 10.936464068634544,
+        "slope": 1.0947217751754348
+      },
+      "twin": {
+        "intercept": 3.306106819895817,
+        "n": 343,
+        "residual_sd": 9.616392768218223,
+        "slope": 0.7231875728030708
+      }
+    },
+    "58": {
+      "area": "knowledge",
+      "chance": 0.3101,
+      "full_weight": 0.017431516666666667,
+      "gold": true,
+      "metric": "accuracy",
+      "name": "BBH",
+      "public_profile": {
+        "intercept": 0.9474378305918023,
+        "n": 346,
+        "residual_sd": 9.673230779518903,
+        "slope": 1.2499110616067393
+      },
+      "twin": {
+        "intercept": -4.597825858985551,
+        "n": 346,
+        "residual_sd": 5.6382003952804,
+        "slope": 0.3916018776293121
+      }
+    },
+    "59": {
+      "area": "language",
+      "chance": 0.5177,
+      "full_weight": 0.018676625000000002,
+      "gold": false,
+      "metric": "F1 on hallucinated class",
+      "name": "RAGTruth",
+      "public_profile": {
+        "intercept": -4.4513668207135595,
+        "n": 346,
+        "residual_sd": 12.247994207531576,
+        "slope": 1.0935173108735379
+      },
+      "twin": {
+        "intercept": -0.08776717302590598,
+        "n": 346,
+        "residual_sd": 8.36041935741644,
+        "slope": 0.49157867029633345
+      }
+    },
+    "6": {
+      "chance": 0.5735,
+      "metric": "selected quality (quality objective)",
+      "name": "RouterBench",
+      "public_profile": {
+        "intercept": 13.311714125997643,
+        "n": 346,
+        "residual_sd": 13.09312880734932,
+        "slope": 0.6499156314747162
+      }
+    },
+    "61": {
+      "area": "retrieval",
+      "chance": 0.5,
+      "full_weight": 0.0184093,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "HoVer",
+      "public_profile": {
+        "intercept": 9.72096527162833,
+        "n": 346,
+        "residual_sd": 15.56839710783813,
+        "slope": 0.9985170094171277
+      },
+      "twin": {
+        "intercept": 12.023687967519663,
+        "n": 346,
+        "residual_sd": 7.798610011588593,
+        "slope": 0.7083121551241698
+      }
+    },
+    "62": {
+      "area": "tools",
+      "chance": 0.25,
+      "full_weight": 0.020544688888888888,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "When2Call",
+      "public_profile": {
+        "intercept": 23.719275702343054,
+        "n": 346,
+        "residual_sd": 15.088295562808678,
+        "slope": 1.0216973391911184
+      },
+      "twin": {
+        "intercept": 9.546213028661953,
+        "n": 346,
+        "residual_sd": 8.99321899939947,
+        "slope": 0.6057094277687974
+      }
+    },
+    "64": {
+      "area": "arts",
+      "chance": 0.2,
+      "full_weight": 0.012138,
+      "gold": false,
+      "metric": "accuracy",
+      "name": "New Yorker",
+      "public_profile": {
+        "intercept": 11.320030315977725,
+        "n": 346,
+        "residual_sd": 7.419899107971329,
+        "slope": 1.0078824405730553
+      },
+      "twin": {
+        "intercept": -1.054455904906689,
+        "n": 346,
+        "residual_sd": 4.397707328296445,
+        "slope": 1.0338486930282176
+      }
+    },
+    "7": {
+      "chance": null,
+      "metric": "episode success",
+      "name": "MiniWoB++",
+      "public_profile": {
+        "intercept": 0.0,
+        "n": 49,
+        "residual_sd": 0.0,
+        "slope": 0.0
+      }
+    },
+    "9": {
+      "area": "tools",
+      "chance": 0,
+      "full_weight": 0.020544688888888888,
+      "gold": false,
+      "metric": "case exact accuracy",
+      "name": "Home appliances",
+      "public_profile": {
+        "intercept": -18.301404273001914,
+        "n": 346,
+        "residual_sd": 20.030371830557254,
+        "slope": 1.6496144683641272
+      },
+      "twin": {
+        "intercept": -0.14510051869969942,
+        "n": 346,
+        "residual_sd": 10.522583442133786,
+        "slope": 0.834422021420949
+      }
+    }
+  },
+  "full": {
+    "form": "ridge",
+    "intercept": 5.008285262064703,
+    "validation": {
+      "abs_error_q95": 8.542778346814437,
+      "candidate_lopo_rmse": {
+        "ridge": 3.887040730641207,
+        "simple": 6.690919428437268
+      },
+      "n": 346,
+      "nested_lopo_rmse": 3.887040730641207,
+      "providers": 173,
+      "rmse_bootstrap95": [
+        3.3780058110193423,
+        4.414779835358654
+      ],
+      "top_cut": 70.86,
+      "top_kendall_b": 0.3076923076923077,
+      "top_kendall_bootstrap95": [
+        -0.2786885245901639,
+        0.8461538461538461
+      ],
+      "top_n": 13
+    },
+    "weights": {
+      "20": 0.026679308885992604,
+      "21": 0.0245569524353923,
+      "23": 0.0727357755168112,
+      "25": 0.15076283588334036,
+      "28": 0.04063713860696268,
+      "29": 0.041978118827721754,
+      "30": 0.08471639804478506,
+      "32": 0.037251062314724644,
+      "43": 0.06443205406396625,
+      "44": 0.008481010753571955,
+      "45": -0.32620284307816605,
+      "50": -0.10965359119499733,
+      "56": 0.013577158968311059,
+      "57": 0.16239257822840553,
+      "58": 0.08970008070539208,
+      "61": 0.000671664459314214,
+      "62": 0.00942533905978734,
+      "64": 0.14189531306105713
+    }
+  },
+  "index_sha256": "f13d6558d413513be70926104220784c1b7e753f105062b806cee5b8cecf0699",
+  "public": {
+    "form": "ridge",
+    "intercept": 5.3343813713382175,
+    "validation": {
+      "abs_error_q95": 5.205739882393056,
+      "candidate_lopo_rmse": {
+        "ridge": 2.4566314959486477,
+        "simple": 3.3957641914465384
+      },
+      "n": 346,
+      "nested_lopo_rmse": 2.4566314959486477,
+      "providers": 173,
+      "rmse_bootstrap95": [
+        2.1364422588858916,
+        2.7515422805913867
+      ],
+      "top_cut": 75.56,
+      "top_kendall_b": -1.0,
+      "top_kendall_bootstrap95": [
+        -1.0,
+        -1.0
+      ],
+      "top_n": 2
+    },
+    "weights": {
+      "20": 0.045303177045514176,
+      "21": 0.036009773787728745,
+      "23": 0.06983114772924981,
+      "25": -0.014485964402043399,
+      "28": 0.03837484249614828,
+      "29": 0.06595681460310795,
+      "30": 0.029625677413180677,
+      "32": 0.030951919320316074,
+      "43": 0.019130779909774343,
+      "44": 0.06909380463839461,
+      "45": 0.044848506077266204,
+      "50": 0.017776649934870842,
+      "56": 0.028931202111190716,
+      "57": 0.0470286382457782,
+      "58": 0.07017161127346373,
+      "61": 0.08577244542513449,
+      "62": 0.11207088795217272,
+      "64": 0.10518025807134036
+    }
+  },
+  "public_level_features": [
+    "20",
+    "21",
+    "23",
+    "25",
+    "28",
+    "29",
+    "30",
+    "32",
+    "43",
+    "44",
+    "45",
+    "50",
+    "56",
+    "57",
+    "58",
+    "61",
+    "62",
+    "64"
+  ],
+  "schema_version": 1,
+  "table_sha256": "39979941a70477273be28979b1719a80a53f67bd69356bd8c0197b806742e294"
+}

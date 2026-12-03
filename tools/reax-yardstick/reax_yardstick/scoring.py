@@ -1,11 +1,10 @@
-# Ported verbatim from the preview scorer (lib/scoring.py of the REAX preview pipeline): question_correct,
-# item_score, score_journal, mean, sd, family_summary and weighted_aggregate are byte-identical to the
-# functions the preview uses. Do not edit them here without changing the preview too (tests/test_kit.py pins
-# their sha256).
+# The item scores and family summaries match the preview scorer byte for byte.
+# The kit also counts explicit unscorable rows and propagates unknown composite uncertainty.
+# tests/test_kit.py pins the scoring functions' source.
 """Per-item scoring of journals against gold, and aggregates.
 
 Journal row (written by reax_yardstick.run):
-  {"run_id": ..., "status": "ok"|"error", "response": {"answers": {qid: {...}}}, ...}
+  {"run_id": ..., "status": "ok"|"error"|"unscorable", "response": {"answers": {qid: {...}}}, ...}
 Request row: {"questions": {qid: {"type": "choice"|"score"|"noul", ...}}, "_evaluation": {"run_id": ...}}
 Gold row:    {"id": run_id, "answers": {qid: str | bool | None}}
 
@@ -65,6 +64,9 @@ def score_journal(requests, golds, journal):
         if rid not in by_id:
             continue
         seen.add(rid)
+        if j.get("status") == "unscorable":
+            n_unscorable += 1
+            continue
         if j.get("status") != "ok":
             n_error += 1
             continue
@@ -105,12 +107,13 @@ def family_summary(item_scores):
 
 def weighted_aggregate(family_stats, weights):
     """Weighted mean of family means; SE assuming independent families. Weights are renormalised
-    over the families present (and reported), never silently dropped."""
+    over the families present. An unknown SE in a contributing family makes the composite SE unknown."""
     present = {k: w for k, w in weights.items() if k in family_stats and family_stats[k]["n"] > 0}
     total = sum(present.values())
     if total <= 0:
         return {"mean": float("nan"), "se": float("nan"), "weights_used": {}}
     w = {k: v / total for k, v in present.items()}
     m = sum(w[k] * family_stats[k]["mean"] for k in w)
-    var = sum((w[k] * family_stats[k]["se"]) ** 2 for k in w if not math.isnan(family_stats[k]["se"]))
+    terms = [(weight, family_stats[k]["se"]) for k, weight in w.items() if weight]
+    var = sum((weight * se) ** 2 if se is not None else math.nan for weight, se in terms)
     return {"mean": m, "se": math.sqrt(var), "weights_used": w}
