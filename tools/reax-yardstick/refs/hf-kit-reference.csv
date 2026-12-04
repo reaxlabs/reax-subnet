@@ -1,43 +1,43 @@
 benchmark_id,benchmark,family,metric,lower_is_better,counts_for_full_panel,karpo_public_0_4_1_points,karpo_private_0_4_1_points,reax14_public_0_3_points,reax14_private_0_4_1_points,reax14_public_reference_status
-57,MMLU-Pro,Knowledge & Reasoning,accuracy,False,True,79.0800,68.8400,79.7000,,same_catalog_metric_request_count_in_published_0_3
-25,GPQA Diamond,Knowledge & Reasoning,accuracy,False,True,58.6700,64.5600,60.7100,,same_catalog_metric_request_count_in_published_0_3
+57,MMLU-Pro,Knowledge & Reasoning,accuracy,False,True,79.0800,68.8400,79.7000,69.2400,same_catalog_metric_request_count_in_published_0_3
+25,GPQA Diamond,Knowledge & Reasoning,accuracy,False,True,58.6700,64.5600,60.7100,66.5400,same_catalog_metric_request_count_in_published_0_3
 26,ARC-Easy,Knowledge & Reasoning,accuracy,False,False,99.2000,,99.3300,,same_catalog_metric_request_count_in_published_0_3
 27,ARC-Challenge,Knowledge & Reasoning,accuracy,False,False,97.9500,,97.8700,,same_catalog_metric_request_count_in_published_0_3
-30,GSM8K,Knowledge & Reasoning,accuracy (4- and 10-choice),False,True,95.4100,90.6000,,,missing_or_incompatible_metric_or_request_count
-32,MuSR,Knowledge & Reasoning,accuracy,False,True,78.8600,69.6900,79.7900,,same_catalog_metric_request_count_in_published_0_3
-33,SATA-Bench,Knowledge & Reasoning,case exact accuracy,False,True,52.6100,48.3700,50.2400,,same_catalog_metric_request_count_in_published_0_3
-43,CRUXEval,Knowledge & Reasoning,accuracy,False,True,93.1600,83.5900,93.5100,,same_catalog_metric_request_count_in_published_0_3
-44,CLadder,Knowledge & Reasoning,accuracy,False,True,96.0200,91.2700,96.2800,,same_catalog_metric_request_count_in_published_0_3
+30,GSM8K,Knowledge & Reasoning,accuracy (4- and 10-choice),False,True,95.4100,90.6000,,91.6100,missing_or_incompatible_metric_or_request_count
+32,MuSR,Knowledge & Reasoning,accuracy,False,True,78.8600,69.6900,79.7900,70.6500,same_catalog_metric_request_count_in_published_0_3
+33,SATA-Bench,Knowledge & Reasoning,case exact accuracy,False,True,52.6100,48.3700,50.2400,47.3700,same_catalog_metric_request_count_in_published_0_3
+43,CRUXEval,Knowledge & Reasoning,accuracy,False,True,93.1600,83.5900,93.5100,82.8100,same_catalog_metric_request_count_in_published_0_3
+44,CLadder,Knowledge & Reasoning,accuracy,False,True,96.0200,91.2700,96.2800,92.5900,same_catalog_metric_request_count_in_published_0_3
 45,HLE,Knowledge & Reasoning,accuracy,False,True,14.1700,,13.9700,,same_catalog_metric_request_count_in_published_0_3
 24,MMLU,Knowledge & Reasoning,accuracy,False,False,90.6400,,91.0700,,same_catalog_metric_request_count_in_published_0_3
-58,BBH,Knowledge & Reasoning,accuracy,False,True,93.1200,58.3600,93.5200,,same_catalog_metric_request_count_in_published_0_3
-31,ChessBench,Knowledge & Reasoning,accuracy,False,True,33.8800,20.1300,33.0200,,same_catalog_metric_request_count_in_published_0_3
-28,WinoGrande,Knowledge & Reasoning,accuracy,False,True,95.7400,86.5400,96.1300,,same_catalog_metric_request_count_in_published_0_3
+58,BBH,Knowledge & Reasoning,accuracy,False,True,93.1200,58.3600,93.5200,58.1700,same_catalog_metric_request_count_in_published_0_3
+31,ChessBench,Knowledge & Reasoning,accuracy,False,True,33.8800,20.1300,33.0200,20.3400,same_catalog_metric_request_count_in_published_0_3
+28,WinoGrande,Knowledge & Reasoning,accuracy,False,True,95.7400,86.5400,96.1300,85.5400,same_catalog_metric_request_count_in_published_0_3
 11,ContractNLI,Language Understanding,macro-F1,False,True,83.6300,,85.6500,,same_catalog_metric_request_count_in_published_0_3
-12,ANLI,Language Understanding,macro-F1,False,True,81.9800,68.2600,81.4300,,same_catalog_metric_request_count_in_published_0_3
-38,ACOS,Language Understanding,per-review F1,False,True,64.0700,78.2700,65.2900,,same_catalog_metric_request_count_in_published_0_3
-39,FinEntity,Language Understanding,macro-F1,False,True,94.7700,71.6700,95.3700,,same_catalog_metric_request_count_in_published_0_3
-40,iSarcasmEval,Language Understanding,"Sarcasm F1 · track A, English",False,True,73.7100,76.0700,70.9000,,same_catalog_metric_request_count_in_published_0_3
-41,VAST,Language Understanding,macro-F1,False,True,83.7500,88.2300,84.1600,,same_catalog_metric_request_count_in_published_0_3
-42,NLI4CT,Language Understanding,macro-F1,False,True,86.6300,96.4400,88.0900,,same_catalog_metric_request_count_in_published_0_3
-29,HellaSwag,Language Understanding,accuracy,False,True,97.9600,100.0000,98.3900,,same_catalog_metric_request_count_in_published_0_3
-59,RAGTruth,Language Understanding,F1 on hallucinated class,False,True,85.5400,70.0200,85.3900,,same_catalog_metric_request_count_in_published_0_3
-36,BRIGHT,Retrieval & Classification,nDCG@10,False,True,46.7493,50.9800,50.0200,,same_catalog_metric_request_count_in_published_0_3
-37,Amazon ESCI,Retrieval & Classification,macro-F1,False,True,64.7200,72.1000,65.4400,,same_catalog_metric_request_count_in_published_0_3
-4,BANKING77,Retrieval & Classification,macro-F1,False,True,91.6900,92.3400,94.0200,,same_catalog_metric_request_count_in_published_0_3
-5,CLINC150+OOS,Retrieval & Classification,macro-F1,False,True,96.0600,87.6900,96.8000,,same_catalog_metric_request_count_in_published_0_3
+12,ANLI,Language Understanding,macro-F1,False,True,81.9800,68.2600,81.4300,69.3100,same_catalog_metric_request_count_in_published_0_3
+38,ACOS,Language Understanding,per-review F1,False,True,64.0700,78.2700,65.2900,78.5800,same_catalog_metric_request_count_in_published_0_3
+39,FinEntity,Language Understanding,macro-F1,False,True,94.7700,71.6700,95.3700,72.7000,same_catalog_metric_request_count_in_published_0_3
+40,iSarcasmEval,Language Understanding,"Sarcasm F1 · track A, English",False,True,73.7100,76.0700,70.9000,69.1600,same_catalog_metric_request_count_in_published_0_3
+41,VAST,Language Understanding,macro-F1,False,True,83.7500,88.2300,84.1600,82.8300,same_catalog_metric_request_count_in_published_0_3
+42,NLI4CT,Language Understanding,macro-F1,False,True,86.6300,96.4400,88.0900,99.7000,same_catalog_metric_request_count_in_published_0_3
+29,HellaSwag,Language Understanding,accuracy,False,True,97.9600,100.0000,98.3900,100.0000,same_catalog_metric_request_count_in_published_0_3
+59,RAGTruth,Language Understanding,F1 on hallucinated class,False,True,85.5400,70.0200,85.3900,71.3500,same_catalog_metric_request_count_in_published_0_3
+36,BRIGHT,Retrieval & Classification,nDCG@10,False,True,46.7493,50.9800,50.0200,50.8500,same_catalog_metric_request_count_in_published_0_3
+37,Amazon ESCI,Retrieval & Classification,macro-F1,False,True,64.7200,72.1000,65.4400,72.0700,same_catalog_metric_request_count_in_published_0_3
+4,BANKING77,Retrieval & Classification,macro-F1,False,True,91.6900,92.3400,94.0200,92.1800,same_catalog_metric_request_count_in_published_0_3
+5,CLINC150+OOS,Retrieval & Classification,macro-F1,False,True,96.0600,87.6900,96.8000,87.8800,same_catalog_metric_request_count_in_published_0_3
 10,SGD/SGD-X,Retrieval & Classification,macro-F1,False,False,65.8000,,65.3200,,same_catalog_metric_request_count_in_published_0_3
-56,PhishNChips phishing decisions,Retrieval & Classification,accuracy,False,True,99.3000,95.7200,97.3500,,same_catalog_metric_request_count_in_published_0_3
-61,HoVer,Retrieval & Classification,accuracy,False,True,88.5800,85.4200,90.1000,,same_catalog_metric_request_count_in_published_0_3
-1,BFCL,Tools & Automation,case exact accuracy,False,True,97.9900,98.5000,98.1700,,same_catalog_metric_request_count_in_published_0_3
-2,ToolRet,Tools & Automation,nDCG@10,False,True,74.2540,76.9400,74.6200,,same_catalog_metric_request_count_in_published_0_3
-3,API-Bank,Tools & Automation,accuracy,False,True,87.9900,93.8900,87.2000,,same_catalog_metric_request_count_in_published_0_3
+56,PhishNChips phishing decisions,Retrieval & Classification,accuracy,False,True,99.3000,95.7200,97.3500,94.4400,same_catalog_metric_request_count_in_published_0_3
+61,HoVer,Retrieval & Classification,accuracy,False,True,88.5800,85.4200,90.1000,85.1400,same_catalog_metric_request_count_in_published_0_3
+1,BFCL,Tools & Automation,case exact accuracy,False,True,97.9900,98.5000,98.1700,99.0000,same_catalog_metric_request_count_in_published_0_3
+2,ToolRet,Tools & Automation,nDCG@10,False,True,74.2540,76.9400,74.6200,76.6200,same_catalog_metric_request_count_in_published_0_3
+3,API-Bank,Tools & Automation,accuracy,False,True,87.9900,93.8900,87.2000,93.8900,same_catalog_metric_request_count_in_published_0_3
 6,RouterBench,Tools & Automation,selected quality (quality objective),False,False,79.7000,,79.6100,,same_catalog_metric_request_count_in_published_0_3
-9,Home appliance simulator,Tools & Automation,case exact accuracy,False,True,97.7300,90.0000,100.0000,,same_catalog_metric_request_count_in_published_0_3
-62,When2Call,Tools & Automation,accuracy,False,True,90.4400,74.6300,91.7900,,same_catalog_metric_request_count_in_published_0_3
-20,BPoMP,Arts & Human Taste,accuracy,False,True,98.1200,99.2900,98.7600,,same_catalog_metric_request_count_in_published_0_3
-21,Humicroedit,Arts & Human Taste,accuracy,False,True,69.6300,65.6900,69.7100,,same_catalog_metric_request_count_in_published_0_3
-22,POP909-CL,Arts & Human Taste,accuracy,False,True,86.8000,65.3500,84.9400,,same_catalog_metric_request_count_in_published_0_3
+9,Home appliance simulator,Tools & Automation,case exact accuracy,False,True,97.7300,90.0000,100.0000,92.7500,same_catalog_metric_request_count_in_published_0_3
+62,When2Call,Tools & Automation,accuracy,False,True,90.4400,74.6300,91.7900,74.1200,same_catalog_metric_request_count_in_published_0_3
+20,BPoMP,Arts & Human Taste,accuracy,False,True,98.1200,99.2900,98.7600,98.5700,same_catalog_metric_request_count_in_published_0_3
+21,Humicroedit,Arts & Human Taste,accuracy,False,True,69.6300,65.6900,69.7100,64.7000,same_catalog_metric_request_count_in_published_0_3
+22,POP909-CL,Arts & Human Taste,accuracy,False,True,86.8000,65.3500,84.9400,64.6100,same_catalog_metric_request_count_in_published_0_3
 23,cfcolor,Arts & Human Taste,accuracy,False,True,72.1600,,74.2300,,same_catalog_metric_request_count_in_published_0_3
-50,Habermas Machine,Arts & Human Taste,accuracy,False,True,66.1100,50.1000,66.2300,,same_catalog_metric_request_count_in_published_0_3
-64,New Yorker,Arts & Human Taste,accuracy,False,True,90.5300,89.2600,89.3900,,same_catalog_metric_request_count_in_published_0_3
+50,Habermas Machine,Arts & Human Taste,accuracy,False,True,66.1100,50.1000,66.2300,48.1300,same_catalog_metric_request_count_in_published_0_3
+64,New Yorker,Arts & Human Taste,accuracy,False,True,90.5300,89.2600,89.3900,86.9600,same_catalog_metric_request_count_in_published_0_3
