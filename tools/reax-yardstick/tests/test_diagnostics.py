@@ -208,10 +208,11 @@ class DiagnosticsTests(unittest.TestCase):
         p = {"probs": {"red": .8, "blue": .1, "idk": .1}}
         self.assertEqual(symmetry.compare(p, p, maps, True), ([False], [0.]))
 
+# direction.* golden hashes moved with the top-weighted `full` calibration f55bfba2 (4 Dec 2026); only the validation line changes.
 BASE_HASHES = {
     "summary.md": "a65d94fb1c6e732dc9c6748dab35c59ced7e7b98d6918a9ecc65ef73fcabbb57",
     "yardstick.items.json": "708b6243c198059fd52c890595384fec6514c47706d44727c4852286d8409f67",
     "yardstick.json": "26db4a753c7bfb4c8d34f9877550558ff7f8d984de4a3ac3d87f44bf973a3d5f",
-    "direction.json": "2691420e9ae4dfa698b1c7b4c03f785727e7a26fa1706157ee7db5becaf92c11",
-    "direction.md": "df24174ac2c44bf9b9d9af23200212d0e863a24e03fc42194177513738e9f94a",
+    "direction.json": "7f7f6ff0c2b36fc3275dff13b196b8235eee7c95a6a92538335703a673401f32",
+    "direction.md": "7ce53ca69bd97ad9d1eca1d12b15e63fcd18055a2f3fd15261f7252ed41684e3",
 }
