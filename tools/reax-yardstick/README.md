@@ -177,7 +177,7 @@ benchmark clusters leave substantial uncertainty about new items.
 
 ### Reading the numbers
 
-This example uses Sieve-31B-v3's **published public benchmark scores** as input. The HF Full and JevBench rows show estimated positions. The VAST row gives the contribution if its combined same-skill component reached the pinned HF leader's score.
+This example uses Sieve-31B-v3's **published public benchmark scores** as input. The HF Full and JevBench rows show estimated positions. The VAST row gives the contribution if its combined same-skill component reached the pinned HF leader's score. This example used the earlier snapshot led by Karpo.
 
 ```text
 HF DI Full       69.59 [61.05, 78.13]    ordinal rank 1–76
@@ -217,9 +217,9 @@ order still needs a joined exact-revision cohort. [Published HF Decision Index a
 
 ### References and offline use
 
-By default the kit downloads two aggregate files, verifies their SHA-256 on every read and caches them under `${XDG_CACHE_HOME:-~/.cache}/reax-yardstick/`. A mismatch stops the command. HF DI data comes from the public Space `multimodalart/jev-decision-index`, maintained by its authors, at revision `43c7f9b760d06fce7194575017c97ad8373b5e98`. It supplies the #1 entry, its private test scores and its combined components. No endorsement is implied. The public evidence linked by the REAX 1.4 model card supplies that model's public skills. It supplies no private twins. [Pinned HF index](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/43c7f9b760d06fce7194575017c97ad8373b5e98/data/index.json) · [REAX 1.4 model card](https://huggingface.co/decisionmodels/REAX-1.4) · [Pinned REAX public run](https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/blob/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json)
+The kit verifies the SHA-256 of each reference download on every read and caches it under `${XDG_CACHE_HOME:-~/.cache}/reax-yardstick/`. A mismatch stops the command. The default HF DI reference is the 4 December 2026 score snapshot from the public Space `multimodalart/jev-decision-index`. REAX 1.4 leads with 74.78 Full and serves as both the leader and the REAX 1.4 comparison. The report uses its published public skills, private tests and combined components where available. The earlier REAX 1.4 Public (0.3) run can be added with `reax_index` for comparison across editions. No endorsement is implied. [Pinned HF index](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/979dc721e2d52a5f7005739304116c199c5c7b73/data/index.json) · [REAX 1.4 model card](https://huggingface.co/decisionmodels/REAX-1.4) · [Pinned REAX public run](https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/blob/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json)
 
-**Companion tables.** [`refs/hf-kit-reference.csv`](refs/hf-kit-reference.csv) lists, per benchmark, the Karpo (tied for first, HF DI 0.4.1) public and private-test points the REAX 1.4 public points (published 0.3 run) and, where published, the REAX 1.4 private-test points (HF DI 0.4.1), all in HF points (0–100). Columns name their edition; a blank value is unavailable, not zero, and private-test and combined values stay in separate columns. [Notes and sources](refs/HF-KIT-REFERENCE.md). [`refs/family-setups.csv`](refs/family-setups.csv) lists the official serving route for each setup. The current table marks native routes without verified parity as unavailable. Use the same verified setup for each member of a paired comparison. [Table](refs/FAMILY-SETUPS.md)
+**Companion tables.** [`refs/hf-kit-reference.csv`](refs/hf-kit-reference.csv) lists, per benchmark, Karpo's public and private-test points from the earlier HF DI 0.4.1 snapshot, REAX 1.4's public points (published 0.3 run) and, where published, the REAX 1.4 private-test points (HF DI 0.4.1), all in HF points (0–100). Columns name their edition; a blank value is unavailable, not zero, and private-test and combined values stay in separate columns. [Notes and sources](refs/HF-KIT-REFERENCE.md). [`refs/family-setups.csv`](refs/family-setups.csv) lists the official serving route for each setup. The current table marks native routes without verified parity as unavailable. Use the same verified setup for each member of a paired comparison. [Table](refs/FAMILY-SETUPS.md)
 
 Pass `--refs refs.json` to add explicit references or read local copies. Paths are relative to that file. Omit `hf_index` and `reax_index` to use the verified downloads. `hf_engines` selects extra entries by exact engine ID. Custom benchmark values use HF points and require a source.
 
@@ -264,6 +264,16 @@ python3 calibration/fit_direction.py --table hfdi-detail-table.csv --index hf-in
 python3 calibration/published_example.py --index hf-index.json --reax-index reax14-public-index.json --architecture dense --out example
 python3 calibration/published_example.py --model karpo-decision-31b --index hf-index.json --reax-index reax14-public-index.json --architecture dense --out example-karpo
 ```
+
+Here `hf-index.json` is the 21 November 2026 snapshot (revision `43c7f9b7`, SHA-256 `f13d6558…`) used for calibration. To generate a report for Karpo against the 4 December 2026 snapshot (revision `979dc721`, SHA-256 `2d369db9…`), run these commands from the kit directory.
+
+```bash
+curl -fL 'https://huggingface.co/spaces/multimodalart/jev-decision-index/resolve/979dc721e2d52a5f7005739304116c199c5c7b73/data/index.json' -o hf-index-20261204.json
+curl -fL 'https://huggingface.co/datasets/decisionmodels/REAX-1.4-decision-index/resolve/2dcfac7b6778593807be40bcfb35b9778dc38d84/runs/reax14-public-0.3-20261126/index.json' -o reax14-public-index.json
+python3 calibration/published_example.py --model karpo-decision-31b --index hf-index-20261204.json --reax-index reax14-public-index.json --architecture dense --out example-karpo-20261204
+```
+
+The example runner verifies both input hashes and names the HF snapshot date and revision in its report. Select a model ID present in the chosen snapshot.
 
 ## Separate public development roster
 
