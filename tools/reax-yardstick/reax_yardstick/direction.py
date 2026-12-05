@@ -249,6 +249,7 @@ def md(report):
             lines.append(f"| {name} | {estimate(pos)} | {lo}–{hi} | {estimate(pos['gap_to_leader'])} |")
         else:
             lines.append(f"| {name} | — | — | {pos['reason']} |")
+    lines.extend(snapshot_lines(report))
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
                   *[s+"\n" for s in report["notes"]]])
     if "paired_comparison" in report:
@@ -319,11 +320,33 @@ def md(report):
         if own.get("reason"):
             lines.append(f"{own['answered']}/{own['selected']} answered. {own['reason']}")
     lines.extend(["", "## Reference sources", ""])
+    board = report.get("board", {})
+    if board.get("revision"):
+        lines.append(f"- HF DI board · score snapshot {board.get('snapshot_date') or 'date unknown'} · Space revision "
+                     f"{board['revision']} · SHA-256 {board.get('sha256')}")
     lines.extend(f"- {r['name']} · {r['source']}" for r in report["references"])
     lines.extend(f"- {name} · {pos['source']}" for name,pos in report["positions"].items() if pos.get("source"))
     if "diagnostics" in report:
         lines.extend(diagnostics.markdown(report["diagnostics"]))
     return "\n".join(lines)+"\n"
+
+
+WIDE_RANK = 10
+
+
+def snapshot_lines(report):
+    board, lines = report.get("board", {}), []
+    if board.get("revision"):
+        leader = report["references"][0]
+        lines.extend(["", f"HF DI board: score snapshot {board.get('snapshot_date') or 'date unknown'}, Space revision "
+                      f"{board['revision'][:8]}. #1 on that snapshot: {leader['name']} at {fmt(leader.get('full'))} Full."])
+    for name, pos in report["positions"].items():
+        if pos.get("available"):
+            lo, hi = pos["rank_range"]
+            if hi - lo + 1 > WIDE_RANK:
+                lines.extend(["", f"{name} rank range {lo}–{hi} spans {hi-lo+1} places. The fit does not resolve an "
+                              "exact rank; read it as a range, not a rank."])
+    return lines
 
 
 def practice_direction(report):

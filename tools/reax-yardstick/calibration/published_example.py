@@ -19,8 +19,11 @@ def main():
     parser.add_argument("--architecture", choices=["dense", "moe"], help="architecture of the selected model")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    idx = direction_refs.pinned_json(direction_refs.HF_URL, direction_refs.HF_SHA256, local_path=args.index)
-    entrant = next(r for r in [*idx["models"],idx["jev"]] if r["engine"] == args.model)
+    idx, snapshot = direction_refs.pinned_hf_index(args.index)
+    entrant = next((row for row in [*idx["models"], idx["jev"]] if row["engine"] == args.model), None)
+    if entrant is None:
+        parser.error(f"unknown model {args.model!r} in the {snapshot['date']} HF snapshot. "
+                     "Use --model with a model ID from that snapshot.")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)/"refs.json"
         atomic_write_json(path, {"schema_version":1,"hf_index":str(args.index.resolve()),

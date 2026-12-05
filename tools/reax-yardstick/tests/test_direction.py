@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from calibration import published_example
 from reax_yardstick import direction, direction_refs, hf_metrics, items, provenance, run
 from reax_yardstick.__main__ import main
 from reax_yardstick.common import atomic_write_json
@@ -182,6 +183,141 @@ class TestDirection(unittest.TestCase):
         self.assertAlmostEqual(refs[0]["benchmarks"]["25"]["private_test"],76.8)
         self.assertEqual(refs[1]["benchmarks"]["25"],{"public":0.,"private":42.})
         self.assertTrue(notes)
+
+    def test_reax_leader_is_also_the_default_reax_reference(self):
+        index = {
+            "models": [{"engine": "reax-1.4", "name": "REAX 1.4", "v03": {"v": 74.78},
+                        "benchmarks": {"25": {"skill": .75, "combined": .7, "private_eq": .65}}}],
+            "jev": {"engine": "jev", "name": "Jev", "v03": {"v": 60}, "benchmarks": {}},
+        }
+        historical = {"benchmarks": {"25": {"skill": .8}}}
+        with patch.object(direction_refs, "pinned_json", side_effect=[index, historical]) as load:
+            _, references, notes = direction_refs.load_references()
+        load.assert_called_once()
+        self.assertEqual([reference["id"] for reference in references], ["reax-1.4"])
+        self.assertEqual(references[0]["benchmarks"]["25"]["private_test"], 65.)
+        self.assertEqual(notes, [])
+
+        options = self.out / "options.json"
+        atomic_write_json(options, {"schema_version": 1, "reax_index": "reax.json"})
+        with patch.object(direction_refs, "pinned_json", side_effect=[index, historical]):
+            _, references, notes = direction_refs.load_references(options)
+        self.assertEqual([reference["id"] for reference in references], ["reax-1.4", "reax-1.4-public-0.3"])
+        self.assertEqual(notes, [])
+
+    def test_custom_reax_reference_survives_reax_leader_promotion(self):
+        index = {
+            "models": [{"engine": "reax-1.4", "name": "REAX 1.4", "v03": {"v": 74.78},
+                        "benchmarks": {"25": {"skill": .75, "combined": .7, "private_eq": .65}}},
+                       {"engine": "karpo", "name": "Karpo", "v03": {"v": 73.86}, "benchmarks": {}}],
+            "jev": {"engine": "jev", "name": "Jev", "v03": {"v": 60}, "benchmarks": {}},
+        }
+        custom = {"id": "reax-1.4", "name": "REAX 1.4", "source": "https://example.invalid/my-run",
+                  "benchmarks": {"25": {"public": 80.}}}
+        options = self.out / "options.json"
+        atomic_write_json(options, {"schema_version": 1, "references": [custom]})
+        with patch.object(direction_refs, "pinned_json", return_value=index) as load:
+            _, references, notes = direction_refs.load_references(options)
+        load.assert_called_once()
+        self.assertEqual([r["id"] for r in references], ["reax-1.4", "reax-1.4-custom"])
+        self.assertEqual(references[1]["supplied_id"], "reax-1.4")
+        self.assertEqual(references[1]["source"], custom["source"])
+        self.assertEqual(references[1]["name"], "REAX 1.4 (custom reference)")
+        self.assertNotEqual(references[0]["name"], references[1]["name"])
+        self.assertEqual(references[1]["benchmarks"], custom["benchmarks"])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("reax-1.4-custom", notes[0])
+        # With a different leader the supplied ID is kept as before.
+        index["models"][0]["v03"]["v"] = 70.
+        with patch.object(direction_refs, "pinned_json", return_value=index):
+            _, references, notes = direction_refs.load_references(options)
+        self.assertEqual([r["id"] for r in references], ["karpo", "reax-1.4"])
+        self.assertEqual(notes, [])
+
+    def test_custom_alias_picks_unused_id_and_true_duplicates_still_fail(self):
+        index = {
+            "models": [{"engine": "reax-1.4", "name": "REAX 1.4", "v03": {"v": 74.78}, "benchmarks": {}},
+                       {"engine": "karpo", "name": "Karpo", "v03": {"v": 73.86}, "benchmarks": {}}],
+            "jev": {"engine": "jev", "name": "Jev", "v03": {"v": 60}, "benchmarks": {}},
+        }
+        refs = [{"id": "reax-1.4", "name": "REAX 1.4", "source": "https://example.invalid/a", "benchmarks": {}},
+                {"id": "reax-1.4-custom", "name": "Mine", "source": "https://example.invalid/b", "benchmarks": {}}]
+        options = self.out / "options.json"
+        atomic_write_json(options, {"schema_version": 1, "references": refs})
+        with patch.object(direction_refs, "pinned_json", return_value=index):
+            _, references, notes = direction_refs.load_references(options)
+        self.assertEqual([r["id"] for r in references], ["reax-1.4", "reax-1.4-custom-2", "reax-1.4-custom"])
+        self.assertEqual(references[1]["supplied_id"], "reax-1.4")
+        self.assertEqual(references[1]["source"], "https://example.invalid/a")
+        self.assertIn("reax-1.4-custom-2", notes[0])
+        atomic_write_json(options, {"schema_version": 1, "references": [refs[0], dict(refs[0])]})
+        with patch.object(direction_refs, "pinned_json", return_value=index):
+            with self.assertRaisesRegex(ValueError, "unique"):
+                direction_refs.load_references(options)
+
+    def test_explicit_historical_comparator_keeps_supplied_ids(self):
+        index = {
+            "models": [{"engine": "reax-1.4", "name": "REAX 1.4", "v03": {"v": 74.78}, "benchmarks": {}}],
+            "jev": {"engine": "jev", "name": "Jev", "v03": {"v": 60}, "benchmarks": {}},
+        }
+        supplied = [{"id": ref_id, "name": "My comparison", "source": "https://example.invalid/run",
+                     "benchmarks": {}} for ref_id in ("reax-1.4-public-0.3", "reax-1.4-public-0.3-2")]
+        options = self.out / "options.json"
+        atomic_write_json(options, {"schema_version": 1, "references": supplied, "reax_index": "reax.json"})
+        with patch.object(direction_refs, "pinned_json", side_effect=[index, {"benchmarks": {}}]):
+            _, references, _ = direction_refs.load_references(options)
+        self.assertEqual(references[0]["id"], "reax-1.4")
+        self.assertEqual(references[1:3], supplied)
+        self.assertEqual(references[3]["id"], "reax-1.4-public-0.3-3")
+        self.assertEqual(references[3]["name"], "REAX 1.4 Public (0.3)")
+
+    def test_published_example_reports_unknown_model(self):
+        args = ["published_example.py", "--model", "missing", "--index", "hf.json", "--reax-index", "reax.json",
+                "--out", str(self.out)]
+        index = {"models": [{"engine": "karpo-decision-31b"}], "jev": {"engine": "jev"}}
+        errors = io.StringIO()
+        with patch("sys.argv", args), contextlib.redirect_stderr(errors), \
+             patch.object(direction_refs, "pinned_hf_index", return_value=(index, {"date": "2026-12-04"})):
+            with self.assertRaises(SystemExit) as result:
+                published_example.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("unknown model 'missing' in the 2026-12-04 HF snapshot", errors.getvalue())
+        self.assertFalse((self.out / "direction.json").exists())
+
+    def test_pinned_hf_index_accepts_exact_previous_snapshot_only(self):
+        previous, current, corrupt = (self.out / name for name in ("previous.json", "current.json", "corrupt.json"))
+        previous.write_bytes(b'{"edition":"previous"}')
+        current.write_bytes(b'{"edition":"current"}')
+        corrupt.write_bytes(b'{"edition":"previous" }')
+        sha = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in (previous, current)}
+        snapshots = {sha[current]: {"revision": "c"*40, "date": "2026-12-04", "url": "u-current", "sha256": sha[current]},
+                     sha[previous]: {"revision": "p"*40, "date": "2026-11-21", "url": "u-previous", "sha256": sha[previous]}}
+        with patch.multiple(direction_refs, HF_SNAPSHOTS=snapshots, HF_SHA256=sha[current]):
+            self.assertEqual(direction_refs.pinned_hf_index(previous),
+                             ({"edition": "previous"}, snapshots[sha[previous]]))
+            self.assertEqual(direction_refs.pinned_hf_index(current)[1]["date"], "2026-12-04")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                direction_refs.pinned_hf_index(corrupt)
+
+    def test_report_names_snapshot_and_explains_wide_rank(self):
+        report = {"board": {"revision": "979dc721e2d52a5f7005739304116c199c5c7b73", "snapshot_date": "2026-12-04",
+                            "sha256": "2d369db9"},
+                  "references": [{"id": "reax-1.4", "name": "REAX 1.4", "full": 74.78}],
+                  "positions": {"HF DI Full": {"available": True, "rank_range": [1, 56]},
+                                "JevBench": {"available": True, "rank_range": [2, 4]}}}
+        text = "\n".join(direction.snapshot_lines(report))
+        self.assertIn("score snapshot 2026-12-04, Space revision 979dc721", text)
+        self.assertIn("REAX 1.4 at 74.78 Full", text)
+        self.assertIn("HF DI Full rank range 1–56 spans 56 places", text)
+        self.assertNotIn("JevBench rank range", text)
+        self.assertIn("does not resolve an exact rank", text)
+        report["positions"]["HF DI Full"]["rank_range"] = [90, 101]
+        text = "\n".join(direction.snapshot_lines(report))
+        self.assertIn("rank range 90–101 spans 12 places. The fit does not resolve an exact rank", text)
+        self.assertNotIn("top group", text)
+        report["board"] = {"source": "offline"}
+        report["positions"]["HF DI Full"]["rank_range"] = [1, 3]
+        self.assertEqual(direction.snapshot_lines(report), [])
 
     def test_provenance_in_both_reports_and_resumes(self):
         request = {"state":"synthetic","questions":{"q":{"type":"choice"}},"_evaluation":{"run_id":"s"}}
