@@ -196,24 +196,23 @@ The example uses the fitted map on an entry in its training table. Item counts a
 
 ### Where the HF surrogate tracks private scores
 
-In a 3 December 2026 development check, the top band contained the 13 models within three HF Full points of the
-published leader. Only the matched models in the table enter each comparison. Kendall τ-b measures whether the
-surrogate preserved their ordering. RMSE measures point error on the published private-test scale.
+In the 4 December replay, GPQA Diamond and MMLU-Pro had the strongest positive rank agreement among benchmarks with at least four matched top-band models. VAST had the largest private-score error, and PhishNChips often reversed the order. Treat these as diagnostic results from the matched models. [HF Decision Index score snapshot](https://huggingface.co/spaces/multimodalart/jev-decision-index/blob/979dc721e2d52a5f7005739304116c199c5c7b73/data/index.json)
 
-| Benchmark | Matched models | Private-test RMSE (points) | Rank agreement (Kendall τ-b) |
+| Benchmark | Matched models in top band | Private-score RMSE, HF points | Rank agreement, Kendall τ-b |
 |---|---:|---:|---:|
-| GPQA Diamond | 9 | 4.09 | +0.722 |
-| MMLU-Pro | 8 | 3.49 | +0.691 |
-| Home appliance simulator | 6 | 6.54 | +0.467 |
-| POP909-CL | 7 | 8.52 | −0.333 |
-| VAST | 7 | 9.56 | −0.524 |
-| PhishNChips | 8 | 6.43 | −0.909 |
+| GPQA Diamond | 6 | 3.34 | +0.60 |
+| MMLU-Pro | 5 | 4.07 | +0.60 |
+| MuSR | 3 | 1.01 | +0.33 |
+| VAST | 4 | 11.96 | −0.33 |
+| PhishNChips | 5 | 7.25 | −0.80 |
+| POP909-CL | 4 | 5.54 | 0.00 |
+| Home appliance simulator | 4 | 5.44 | +0.33 |
 
-GPQA Diamond and MMLU-Pro tracked these matched rankings better. VAST, POP909-CL and home appliances had the
-largest top-band point errors, and PhishNChips ranked these models in nearly reverse order. Use the weak
-families as diagnostics and retest any apparent gains on independently sourced examples. These small samples
-measure a surrogate against published HF aggregates. Window 2 kit and held-out agreement with the official
-order still needs a joined exact-revision cohort. [Published HF Decision Index and benchmark tables](https://huggingface.co/spaces/multimodalart/jev-decision-index)
+The top band is the 11 models within three Full points of the published leader. Coverage varies by task. RMSE compares the surrogate's private-score estimate with the published private-test score. Positive Kendall τ-b means the surrogate more often preserves model order. The calculation uses archived observations. Exact native validation on the current scorer is pending, and the small samples make fine differences hard to interpret.
+
+If you are choosing between revisions, start with the kit's paired family results, including the sample counts and uncertainty. Compare on the same setup. Give particular weight to a fresh check when VAST or PhishNChips drives the apparent gain. The kit's Full and JevBench rank ranges are directional. The family results leave AA DI placement unresolved. [Miner Kit direction report](#direction-report)
+
+In Window 2 Draw 1, 39 entries had both a held-out preview and an official score. Their rank correlation (Spearman) was 0.13. The serving setup could be verified for none of the 39. Neither entry added in the final results had a Kit or held-out preview matched to its exact revision, so final-order predictiveness remains unknown.
 
 ### References and offline use
 
