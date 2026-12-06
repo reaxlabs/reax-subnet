@@ -990,7 +990,7 @@ def _check_caps(w: World, t: float, wts: dict, kw: dict, rep: Report) -> None:
     s_prov = math.fsum(wts.get(u, 0.0) for u in prov_only)
     s_ka = math.fsum(wts.get(u, 0.0) for u in ka_only)
     if s_prov > SPEC["share_prov"] * slot * miner + eps:
-        rep.cap_violations.append((t, f"provisional {s_prov:.6f} > 5% of the track share {SPEC["share_prov"] * slot * miner:.6f}"))
+        rep.cap_violations.append((t, f"provisional {s_prov:.6f} > 5% of the track share {SPEC['share_prov'] * slot * miner:.6f}"))
     if s_ka + s_prov > SPEC["share_ka"] * slot * miner + eps:
         rep.cap_violations.append((t, f"generalist keep-alive+provisional {s_ka + s_prov:.6f} > 25% of the track share"))
     eng_paid = {kw.get("engine_champion")} | set(kw.get("engine_cochampions") or {})
