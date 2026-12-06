@@ -229,6 +229,25 @@ class RankOrderTests(unittest.TestCase):
         self.assertIn("not scored in both runs", corrupt(array_scores))
         self.assertIn("PV-HF item content or selected IDs differ", corrupt(count_mismatch))
 
+        # #130980: equal bytes, IDs and per-benchmark counts, but two items swap benchmark (or track) labels.
+        a, b = IDS[0], IDS[1]
+
+        def swap_benchmarks(run, scores):
+            ids = run["loader"]["PV-HF"]["benchmark_ids"]
+            ids[f"hf-{a}-1"], ids[f"hf-{b}-1"] = b, a
+
+        def swap_tracks(run, scores):
+            run["loader"]["PV-HF"]["tracks"] = {rid: ("A" if rid == f"hf-{a}-2" else None)
+                                                for rid in scores["PV-HF"]}
+
+        # #130992: a zero parent metric denominator must not abort the run's own report.
+        def zero_metric(run, scores):
+            run["hf_sample_metrics"] = {a: {"score": 0., "se": None, "n": 0, "eligible_n": 0}}
+
+        self.assertIn("benchmark or track assignments differ", corrupt(swap_benchmarks))
+        self.assertIn("benchmark or track assignments differ", corrupt(swap_tracks))
+        self.assertIn(f"metric count for benchmark {a} is not a positive integer", corrupt(zero_metric))
+
         # Matched support: unchanged comparison, unsigned magnitude in prose, signed delta in JSON.
         result, rank, markdown = compare()
         self.assertEqual(result["paired_comparison"]["status"], "ok")

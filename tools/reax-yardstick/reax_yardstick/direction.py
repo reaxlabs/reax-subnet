@@ -111,6 +111,38 @@ def aggregate_run(run, scores, calibration):
     return result
 
 
+def pv_hf_assignments(run, scored_ids):
+    """Effective benchmark and track per scored PV-HF request, with aggregate_run's lookup and legacy fallback."""
+    loader = run.get("loader", {}).get("PV-HF", {})
+    ids, tracks = loader.get("benchmark_ids"), loader.get("tracks")
+    if ids is None or tracks is None:
+        index = items.load_index("PV-HF")
+        if ids is None:
+            ids = {r["id"]: str(r["catalog_id"]) for r in index}
+        if tracks is None:
+            tracks = {r["id"]: r.get("track") for r in index}
+    if any(rid not in ids for rid in scored_ids):
+        raise ValueError("PV-HF benchmark assignment cannot be resolved for every scored item")
+    return {rid: (str(ids[rid]), tracks.get(rid)) for rid in scored_ids}
+
+
+def parent_rank_support(run, scores, parent, parent_scores):
+    """The optional parent rank comparison needs equal effective PV-HF assignments on the scored IDs and a positive
+    metric denominator for every benchmark the parent scored (#130980, #130992)."""
+    a, b = scores["PV-HF"], parent_scores["PV-HF"]
+    assigned = pv_hf_assignments(parent, b)
+    if pv_hf_assignments(run, a) != assigned:
+        raise ValueError("PV-HF benchmark or track assignments differ between runs")
+    metrics = parent.get("hf_sample_metrics") or {}
+    for bench in {bench for bench, _ in assigned.values()}:
+        native = metrics.get(bench)
+        if native is None:
+            continue
+        n = native["n"]
+        if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+            raise ValueError(f"parent metric count for benchmark {bench} is not a positive integer")
+
+
 def compare(rows, calibration, references):
     gaps = []
     scores = {i: row["public"] for i, row in rows.items()}
@@ -525,10 +557,11 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
         try:
             # Same paired checks as paired_comparison, limited to the PV-HF family the rank score reads.
             paired.family_support(run, scores, parent_run, parent_scores, "PV-HF")
+            parent_rank_support(run, scores, parent_run, parent_scores)
             parent_rows = aggregate_run(parent_run, parent_scores.get("PV-HF", {}), calibration)
         except ValueError as exc:
             parent_rows = exc
-        except (AttributeError, KeyError, TypeError) as exc:
+        except (AttributeError, KeyError, TypeError, ArithmeticError) as exc:
             # A malformed parent may only remove this optional comparison, never the run's own report.
             parent_rows = ValueError(f"parent run data is malformed ({type(exc).__name__})")
     report["near_top_relative_order"] = near_top_order(rows, parent_rows)
