@@ -99,8 +99,11 @@ class TestDirection(unittest.TestCase):
             "source_kind": "archive_replay",
             "repo": self.run["model"],
             "revision": self.run["revision"],
+            "base_family": "gemma4-31b",
             "score": 72.89916888645458,
-            "support": {"cells": 166, "requests": 6720},
+            "support": {"cells": 166, "requests": 6720, "projection_sha256": direction.HFDI_FORECAST_PROJECTION},
+            "evidence": dict(direction.HFDI_FORECAST_PINS, native_unit_receipt_sha256="a" * 64,
+                             native_pools_sha256="b" * 64, native_archive_index_sha256="c" * 64),
         }
 
         def write_forecast():
@@ -120,6 +123,16 @@ class TestDirection(unittest.TestCase):
         atomic_write_json(forecast_path, dict(forecast, content_sha256="0" * 64))
         with self.assertRaisesRegex(SystemExit, "content digest mismatch"):
             main(argv)
+        forecast["support"]["projection_sha256"] = "d" * 64
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "missing its frozen D1 support"):
+            main(argv)
+        forecast["support"]["projection_sha256"] = direction.HFDI_FORECAST_PROJECTION
+        forecast["evidence"]["scorer_sha256"] = "d" * 64
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "provenance does not match"):
+            main(argv)
+        forecast["evidence"]["scorer_sha256"] = direction.HFDI_FORECAST_PINS["scorer_sha256"]
         forecast["revision"] = "2" * 40
         write_forecast()
         with self.assertRaisesRegex(SystemExit, "model or revision differs"):

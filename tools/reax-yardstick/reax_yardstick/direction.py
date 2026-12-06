@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 from statistics import mean, stdev
 
 from . import direction_refs as refs
@@ -21,6 +22,13 @@ SAMPLE_HINT = ("For more items, rerun with --hf-per-benchmark 100 --di-suite <su
 PRIVATE_NOTE = ("About 40 % of HF DI Full comes from private new-domain decisions that public items "
                 "cannot measure; our own analysis finds this is where most models differ at the top.")
 OUTSIDE = "not estimated: outside the calibrated cohort"
+HFDI_FORECAST_PROJECTION = "493bfd9669aa48b3c6e10a8a46319f5d67f4914928dfd0da17900a82c1e57db9"
+HFDI_FORECAST_PINS = {
+    "scorer_sha256": "02c41a41af6536da20881f846d964a7c5103bb62e3d15fcb8e3def78301694f3",
+    "transform_sha256": "2c771ebe457d906d4d183d19dc8f8eb817835899051eb9fb0b9c9ad424e8dfbf",
+    "d1_manifest_sha256": "85914f4e6ebca53f7389e53e0a58054d27cf7fcff1a2259d50b642258cb7f268",
+}
+HFDI_FORECAST_SOURCE_PINS = {"native_run": "native_runtime_sha256", "archive_replay": "native_archive_index_sha256"}
 
 
 def bounded(x):
@@ -386,14 +394,23 @@ def load_hfdi_forecast(path, run):
         raise ValueError("HF DI forecast content digest mismatch")
     if (forecast.get("schema") != "hfdi-forecast/1" or forecast.get("kind") != "estimated_hfdi_full"
             or forecast.get("evaluation_version") != "hfdi-full-forecast-v4-sv3-d1-2c771ebe"
-            or forecast.get("source_kind") not in {"native_run", "archive_replay"}):
+            or forecast.get("source_kind") not in HFDI_FORECAST_SOURCE_PINS):
         raise ValueError("Unsupported HF DI forecast recipe or source")
     if (not run.get("revision") or (forecast.get("repo"), forecast.get("revision"))
             != (run.get("model"), run.get("revision"))):
         raise ValueError("HF DI forecast model or revision differs from this run")
     support = forecast.get("support")
-    if not isinstance(support, dict) or (support.get("cells"), support.get("requests")) != (166, 6720):
+    if (not isinstance(support, dict) or (support.get("cells"), support.get("requests")) != (166, 6720)
+            or support.get("projection_sha256") != HFDI_FORECAST_PROJECTION):
         raise ValueError("HF DI forecast is missing its frozen D1 support")
+    evidence = forecast.get("evidence")
+    source_pin = HFDI_FORECAST_SOURCE_PINS[forecast["source_kind"]]
+    if (not isinstance(evidence, dict) or any(evidence.get(key) != value for key, value in HFDI_FORECAST_PINS.items())
+            or any(not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get(key))) for key in
+                   ("native_unit_receipt_sha256", "native_pools_sha256", source_pin))):
+        raise ValueError("HF DI forecast provenance does not match the pinned recipe")
+    if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", str(forecast.get("base_family"))):
+        raise ValueError("HF DI forecast has no resolved base family")
     score = forecast.get("score")
     if type(score) not in (int, float) or not math.isfinite(score):
         raise ValueError("HF DI forecast estimate must be finite")
