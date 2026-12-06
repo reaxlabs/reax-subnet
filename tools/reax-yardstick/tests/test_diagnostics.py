@@ -4,6 +4,7 @@ from hashlib import sha256
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -76,9 +77,10 @@ def legacy_hashes(out):
         if name in {"yardstick.json", "direction.json"}:
             fields = json.loads(raw)
             fields.pop("diagnostics", None)
+            fields.pop("near_top_relative_order", None)  # the added rank field; everything else stays byte-identical
             raw = (json.dumps(fields, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
         elif name == "direction.md":
-            raw = raw.split(b"\n## Diagnostics\n")[0]
+            raw = re.sub(rb"\n\nNear-top relative-order comparison[^\n]*", b"", raw.split(b"\n## Diagnostics\n")[0])
         hashes[name] = sha256(raw).hexdigest()
     return hashes
 
