@@ -133,6 +133,16 @@ class TestDirection(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "provenance does not match"):
             main(argv)
         forecast["evidence"]["scorer_sha256"] = direction.HFDI_FORECAST_PINS["scorer_sha256"]
+        forecast["base_family"] = 123
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "no resolved base family"):
+            main(argv)
+        forecast["base_family"] = "gemma4-31b"
+        forecast["evidence"]["native_archive_index_sha256"] = int("3" * 64)
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "provenance does not match"):
+            main(argv)
+        forecast["evidence"]["native_archive_index_sha256"] = "c" * 64
         forecast["revision"] = "2" * 40
         write_forecast()
         with self.assertRaisesRegex(SystemExit, "model or revision differs"):

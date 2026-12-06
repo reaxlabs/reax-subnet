@@ -405,11 +405,13 @@ def load_hfdi_forecast(path, run):
         raise ValueError("HF DI forecast is missing its frozen D1 support")
     evidence = forecast.get("evidence")
     source_pin = HFDI_FORECAST_SOURCE_PINS[forecast["source_kind"]]
+    digest_fields = ("native_unit_receipt_sha256", "native_pools_sha256", source_pin)
     if (not isinstance(evidence, dict) or any(evidence.get(key) != value for key, value in HFDI_FORECAST_PINS.items())
-            or any(not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get(key))) for key in
-                   ("native_unit_receipt_sha256", "native_pools_sha256", source_pin))):
+            or any(not isinstance(evidence.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", evidence[key])
+                   for key in digest_fields)):
         raise ValueError("HF DI forecast provenance does not match the pinned recipe")
-    if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", str(forecast.get("base_family"))):
+    base_family = forecast.get("base_family")
+    if not isinstance(base_family, str) or not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_family):
         raise ValueError("HF DI forecast has no resolved base family")
     score = forecast.get("score")
     if type(score) not in (int, float) or not math.isfinite(score):
