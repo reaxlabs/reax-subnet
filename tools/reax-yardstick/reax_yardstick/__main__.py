@@ -223,7 +223,8 @@ def cmd_direction(a):
     try:
         margin = finite_margin(a.margin) if parent is not None else None
         with output_lock(out), (output_lock(parent) if parent is not None else nullcontext()):
-            report = write_direction(out, a.refs, a.params_b, a.architecture, parent=parent, margin=margin)
+            report = write_direction(out, a.refs, a.params_b, a.architecture, parent=parent, margin=margin,
+                                     hfdi_forecast=a.hfdi_forecast)
             print(json.dumps(report, indent=2, allow_nan=False) if a.json else (out / "direction.md").read_text(), end="\n" if a.json else "")
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise SystemExit(f"direction: {exc}") from None
@@ -277,6 +278,7 @@ def main(argv=None):
     d.add_argument("--architecture", choices=["dense", "moe"], help="model architecture for JevBench eligibility")
     d.add_argument("--parent", help="directory of a completed local Yardstick run for the declared parent")
     d.add_argument("--margin", type=float, help="required lift over the parent in composite points; use with --parent")
+    d.add_argument("--hfdi-forecast", type=Path, help="versioned HF DI Full forecast for this exact model revision")
     d.add_argument("--json", action="store_true", help="print JSON instead of Markdown")
     d.set_defaults(fn=cmd_direction)
     v = sub.add_parser("verify-items", help="load every item and check its hash (no model needed)")

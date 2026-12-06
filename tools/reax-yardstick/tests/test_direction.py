@@ -65,6 +65,7 @@ class TestDirection(unittest.TestCase):
         self.assertIn(direction.PRIVATE_NOTE, box[-1])
         self.assertLess(markdown.index("What to work on"), markdown.index("Progress toward #1 on all three"))
         self.assertIn("synthetic public-only fixture",markdown)
+
         self.assertEqual(["25","28"],result["largest_gaps"])
         a,b = (result["benchmarks"][key] for key in ("25","28"))
         self.assertEqual(a["expected_combined"], a["expected_private"])
@@ -86,6 +87,43 @@ class TestDirection(unittest.TestCase):
         self.assertTrue(all(f["kind"]=="public-test" for f in result["families"].values()))
         self.assertEqual(b["kind"],"public-test")
         self.assertEqual(result["provenance"]["engine"]["version"],"unknown")
+
+    def test_cli_writes_versioned_forecast_for_matching_revision(self):
+        self.run["revision"] = "1" * 40
+        atomic_write_json(self.out / "yardstick.json", self.run)
+        forecast_path = self.out / "forecast.json"
+        forecast = {
+            "schema": "hfdi-forecast/1",
+            "kind": "estimated_hfdi_full",
+            "evaluation_version": "hfdi-full-forecast-v4-sv3-d1-2c771ebe",
+            "source_kind": "archive_replay",
+            "repo": self.run["model"],
+            "revision": self.run["revision"],
+            "score": 72.89916888645458,
+            "support": {"cells": 166, "requests": 6720},
+        }
+
+        def write_forecast():
+            raw = json.dumps(forecast, sort_keys=True, separators=(",", ":")).encode()
+            atomic_write_json(forecast_path, dict(forecast, content_sha256=hashlib.sha256(raw).hexdigest()))
+
+        write_forecast()
+        argv = ["direction", "--out", str(self.out), "--refs", str(FIXTURE),
+                "--hfdi-forecast", str(forecast_path), "--json"]
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(main(argv), 0)
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result["hfdi_forecast"]["score"], forecast["score"])
+        self.assertEqual(set(result["positions"]), {"HF DI Full", "JevBench"})
+        self.assertIn("forecast v4 (historical archive): 72.90", (self.out / "direction.md").read_text())
+
+        atomic_write_json(forecast_path, dict(forecast, content_sha256="0" * 64))
+        with self.assertRaisesRegex(SystemExit, "content digest mismatch"):
+            main(argv)
+        forecast["revision"] = "2" * 40
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "model or revision differs"):
+            main(argv)
 
     def test_public_check_excludes_target_and_respects_sampling_margin(self):
         def check(scores, noise=0.):

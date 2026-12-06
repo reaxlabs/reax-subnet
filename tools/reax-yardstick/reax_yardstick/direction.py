@@ -1,5 +1,7 @@
 """Describe public measurements and their estimated distance from published references."""
 from collections import defaultdict
+import hashlib
+import json
 import math
 from pathlib import Path
 from statistics import mean, stdev
@@ -250,6 +252,10 @@ def md(report):
         else:
             lines.append(f"| {name} | — | — | {pos['reason']} |")
     lines.extend(snapshot_lines(report))
+    if forecast := report.get("hfdi_forecast"):
+        source = "historical archive" if forecast["source_kind"] == "archive_replay" else "native D1 run"
+        lines.extend(["", f"HF DI Full forecast v4 ({source}): {forecast['score']:.2f} on "
+                      f"{forecast['support']['requests']:,} D1 requests."])
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
                   *[s+"\n" for s in report["notes"]]])
     if "paired_comparison" in report:
@@ -370,7 +376,32 @@ def quality(row):
     return "indicative only" if row["indicative_only"] else "sample"
 
 
-def write_direction(out, refs_path=None, params_b=None, architecture=None, *, parent=None, margin=None):
+def load_hfdi_forecast(path, run):
+    forecast = read_json(path)
+    if not isinstance(forecast, dict):
+        raise ValueError("HF DI forecast must be a JSON object")
+    body = {key: value for key, value in forecast.items() if key != "content_sha256"}
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    if hashlib.sha256(raw).hexdigest() != forecast.get("content_sha256"):
+        raise ValueError("HF DI forecast content digest mismatch")
+    if (forecast.get("schema") != "hfdi-forecast/1" or forecast.get("kind") != "estimated_hfdi_full"
+            or forecast.get("evaluation_version") != "hfdi-full-forecast-v4-sv3-d1-2c771ebe"
+            or forecast.get("source_kind") not in {"native_run", "archive_replay"}):
+        raise ValueError("Unsupported HF DI forecast recipe or source")
+    if (not run.get("revision") or (forecast.get("repo"), forecast.get("revision"))
+            != (run.get("model"), run.get("revision"))):
+        raise ValueError("HF DI forecast model or revision differs from this run")
+    support = forecast.get("support")
+    if not isinstance(support, dict) or (support.get("cells"), support.get("requests")) != (166, 6720):
+        raise ValueError("HF DI forecast is missing its frozen D1 support")
+    score = forecast.get("score")
+    if type(score) not in (int, float) or not math.isfinite(score):
+        raise ValueError("HF DI forecast estimate must be finite")
+    return forecast
+
+
+def write_direction(out, refs_path=None, params_b=None, architecture=None, *, parent=None, margin=None,
+                    hfdi_forecast=None):
     out = Path(out)
     run = read_json(out/"yardstick.json")
     scores = read_json(out/"yardstick.items.json")
@@ -384,6 +415,8 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
     rows = aggregate_run(run,scores.get("PV-HF",{}),calibration)
     report = make_report(run,rows,calibration,board,references,notes,refs.REFS_DIR/"crossindex.json",
                          params_b, architecture)
+    if hfdi_forecast is not None:
+        report["hfdi_forecast"] = load_hfdi_forecast(hfdi_forecast, run)
     if parent is not None:
         parent_run = read_json(parent/"yardstick.json")
         parent_scores = read_json(parent/"yardstick.items.json")
