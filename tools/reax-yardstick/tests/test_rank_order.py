@@ -1,10 +1,13 @@
 """Near-top relative-order field: Eval Ship rank_signal parity, refusals and unchanged existing output."""
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import math
 from pathlib import Path
+from random import Random
+from statistics import mean
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -265,6 +268,157 @@ class RankOrderTests(unittest.TestCase):
         self.assertEqual(versus["direction"], "peer_below")
         self.assertLess(versus["delta"], 0)
         self.assertIn(f"below the parent by {-versus['delta']:.2f}.", markdown)
+
+
+class RankSamplingTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.roster = self.root / "tune.csv"
+
+    def write_pair(self, *, groups=16, variants=True, missing=False, source="expanded public TUNE roster"):
+        ids, tracks, a, b = {}, {}, {}, {}
+        roster = ["run_id,catalog_id,track,group_id"]
+        for bid in IDS:
+            if missing and bid == "30":
+                continue
+            for group in range(groups):
+                for variant in range(2 if variants and bid == "28" and group == 0 else 1):
+                    rid = f"example-{bid}-{group}-{variant}"
+                    ids[rid], tracks[rid] = bid, "example"
+                    roster.append(f"{rid},{bid},example,case-{group:02}")
+                    a[rid] = float(bid != "28" or group < 8)
+                    b[rid] = float(bid != "28" or group >= 8)
+        self.roster.write_text("\n".join(roster) + "\n")
+        for name, scores in (("peer", a), ("parent", b), ("identical", a)):
+            out = self.root / name
+            out.mkdir(exist_ok=True)
+            support = {"PV-HF": "a" * 64}
+            run = {"model": f"example/{name}", "items_manifest_sha256": items.manifest()["manifest_sha256"],
+                   "weights_declared": dict(items.WEIGHTS), "provenance": {
+                       "item_set_hashes": {"families": support, "scored_families": support}},
+                   "families": {"PV-HF": {"n": len(scores), "mean": 100 * mean(scores.values())}},
+                   "loader": {"PV-HF": {"source": source, "benchmark_ids": ids, "tracks": tracks,
+                                        "indexed": len(scores), "loaded": len(scores)}}}
+            atomic_write_json(out / "yardstick.json", run)
+            atomic_write_json(out / "yardstick.items.json", {"PV-HF": scores})
+
+    def cli(self, name="peer", parent=None, *, pin=None):
+        out = self.root / name
+        args = ["direction", "--out", str(out), "--refs", str(FIXTURE), "--json"]
+        if parent:
+            args += ["--parent", str(self.root / parent), "--margin", "0.5"]
+        stdout = io.StringIO()
+        pin = pin or hashlib.sha256(self.roster.read_bytes()).hexdigest()
+        with contextlib.redirect_stdout(stdout), patch.object(items, "TUNE_ROSTER", self.roster), \
+                patch.object(direction, "RANK_ROSTER_SHA256", pin), \
+                patch("urllib.request.OpenerDirector.open", side_effect=AssertionError):
+            self.assertEqual(main(args), 0)
+        parsed = json.loads(stdout.getvalue())
+        self.assertEqual(parsed, json.loads((out / "direction.json").read_text()))
+        return parsed["near_top_relative_order"], (out / "direction.md").read_text()
+
+    def test_paired_interval_is_grouped_clipped_deterministic_and_swap_symmetric(self):
+        self.write_pair()
+        rank, md = self.cli(parent="parent")
+        self.assertGreater(rank["parent"]["delta"], 0)
+        self.assertEqual(rank, self.cli(parent="parent")[0])
+        resolution = rank["sampling_resolution"]
+        self.assertEqual(resolution["benchmarks"]["28"], {
+            "scored_rows": 17, "case_groups": 16, "effective_case_groups": 17**2 / 19})
+        interval = resolution["paired_interval"]
+        self.assertIn("95% paired public-case resampling interval for the delta", md)
+        self.assertTrue(interval["indicative_only"])
+
+        # Benchmark 28 flips at 50% chance. The other skills are identical in both runs.
+        # One case has two rows and both must travel together. Compute the endpoints
+        # directly from the sampled integer row counts.
+        rng = Random("reax-yardstick-rank-cases-v1")
+        weight = direction.load_rank_calibration()["weights"]["28"]
+        others_before = IDS.index("28")
+        oracle = []
+        for _ in range(2000):
+            for _ in range(others_before):
+                rng.choices(range(16), k=16)
+            sample = rng.choices(range(16), k=16)
+            left = sum((2 if i == 0 else 1) for i in sample if i < 8)
+            n = 16 + sample.count(0)
+            oracle.append(weight * 100 * (2 * left / n - 1))
+            for _ in IDS[others_before + 1:]:
+                rng.choices(range(16), k=16)
+        expected = sorted(oracle)
+        lo, hi = interval["bounds"]
+        self.assertAlmostEqual(lo, expected[50], places=12)
+        self.assertAlmostEqual(hi, expected[-51], places=12)
+        self.assertLess(lo, 0)
+        self.assertGreater(hi, 0)
+        swapped = self.cli("parent", "peer")[0]
+        self.assertEqual(swapped["parent"]["delta"], -rank["parent"]["delta"])
+        self.assertEqual(swapped["sampling_resolution"]["paired_interval"]["bounds"], [-hi, -lo])
+
+        identical, md = self.cli(parent="identical")
+        self.assertEqual(identical["parent"]["direction"], "tie")
+        interval = identical["sampling_resolution"]["paired_interval"]
+        self.assertEqual(interval["bounds"], [0, 0])
+        self.assertTrue(interval["constant_resamples"])
+        self.assertIn("constant across these resamples", md)
+
+    def test_support_only_and_interval_refusals(self):
+        self.write_pair(groups=15)
+        alone, md = self.cli()
+        self.assertNotIn("paired_interval", alone["sampling_resolution"])
+        self.assertIn("PV-HF rank support covers 18/18 benchmarks (15–16 scored rows per benchmark)", md)
+        paired, md = self.cli(parent="parent")
+        self.assertTrue(paired["parent"]["available"])
+        interval = paired["sampling_resolution"]["paired_interval"]
+        # Fifteen groups with one doubled variant have fewer than 15 effective groups.
+        self.assertFalse(interval["available"])
+        self.assertIn("28 (14.2)", interval["reason"])
+        self.assertIn("Paired sampling interval unavailable", md)
+        bad_pin = self.cli(parent="parent", pin="b" * 64)[0]
+        self.assertIn("digest mismatch", bad_pin["sampling_resolution"]["paired_interval"]["reason"])
+
+        self.write_pair()
+        self.roster.write_text(self.roster.read_text().replace("example-28-0-1,28,example,case-00\n", ""))
+        incomplete = self.cli(parent="parent")[0]
+        self.assertTrue(incomplete["parent"]["available"])
+        self.assertIn("absent from the pinned TUNE case roster",
+                      incomplete["sampling_resolution"]["paired_interval"]["reason"])
+
+        self.write_pair(source="frozen")
+        frozen = self.cli(parent="parent")[0]
+        self.assertTrue(frozen["parent"]["available"])
+        self.assertIn("no verified within-benchmark case groups",
+                      frozen["sampling_resolution"]["paired_interval"]["reason"])
+
+        self.write_pair(missing=True)
+        missing, md = self.cli(parent="parent")
+        self.assertFalse(missing["available"])
+        self.assertIn("benchmark IDs 30", missing["reason"])
+        self.assertIn("PV-HF rank support covers 17/18 benchmarks", md)
+        self.assertNotIn("paired_interval", missing["sampling_resolution"])
+
+        self.write_pair()
+        path = self.root / "parent" / "yardstick.json"
+        parent = json.loads(path.read_text())
+        parent["loader"]["PV-HF"]["tracks"]["example-20-0-0"] = "different"
+        atomic_write_json(path, parent)
+        mismatch = self.cli(parent="parent")[0]
+        self.assertFalse(mismatch["parent"]["available"])
+        self.assertIn("track assignments differ", mismatch["parent"]["reason"])
+        self.assertNotIn("paired_interval", mismatch["sampling_resolution"])
+
+    def test_equal_aggregate_scores_can_have_paired_sampling_variation(self):
+        # Eight winning and eight losing groups have the same total at equal group sizes.
+        self.write_pair(variants=False)
+        rank, _ = self.cli(parent="parent")
+        self.assertEqual(rank["parent"]["direction"], "tie")
+        interval = rank["sampling_resolution"]["paired_interval"]
+        self.assertFalse(interval["constant_resamples"])
+        lo, hi = interval["bounds"]
+        self.assertLess(lo, 0)
+        self.assertGreater(hi, 0)
 
 
 if __name__ == "__main__":

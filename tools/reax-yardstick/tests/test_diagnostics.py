@@ -81,6 +81,7 @@ def legacy_hashes(out):
             raw = (json.dumps(fields, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
         elif name == "direction.md":
             raw = re.sub(rb"\n\nNear-top relative-order comparison[^\n]*", b"", raw.split(b"\n## Diagnostics\n")[0])
+            raw = re.sub(rb"\n\nPV-HF rank support covers [^\n]*", b"", raw, count=1)
         hashes[name] = sha256(raw).hexdigest()
     return hashes
 

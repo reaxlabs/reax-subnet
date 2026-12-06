@@ -1,9 +1,12 @@
 """Describe public measurements and their estimated distance from published references."""
 from collections import defaultdict
+import csv
 import hashlib
+import io
 import json
 import math
 from pathlib import Path
+from random import Random
 import re
 from statistics import mean, stdev
 
@@ -32,6 +35,9 @@ HFDI_FORECAST_SOURCE_PINS = {"native_run": "native_runtime_sha256", "archive_rep
 # Separate rank-only signal on the same 18 public skills as the Full estimate; never an input to that estimate.
 RANK_CALIBRATION_PATH = refs.REFS_DIR / "rank-calibration.json"
 RANK_CALIBRATION_SHA256 = "b607539e835ca9aa6efdca36af40a5443cc03a33f4f57b7d2dbce2b0f0af0c50"
+RANK_ROSTER_SHA256 = "c9cedd9168f84f9094a0df111ba4b18b8d6e2a197ef988b710396e18e9d88baa"
+RANK_MIN_GROUPS = 15
+RANK_REPLICATES = 2_000
 RANK_TITLE = "Near-top relative-order comparison"
 RANK_LABEL = ("top-band ordering signal only; not an HF DI Full score, interval or rank, and it does not replace the "
               "calibrated Full estimate. On published 4 Dec 2026 HF aggregate skills (not native Kit runs) it ordered "
@@ -42,6 +48,10 @@ RANK_LABEL = ("top-band ordering signal only; not an HF DI Full score, interval 
 
 def bounded(x):
     return min(100., max(0., x))
+
+
+def public_skill(score, chance):
+    return bounded((score-100*chance)/(1-chance))
 
 
 def interval(x, radius):
@@ -103,7 +113,7 @@ def aggregate_run(run, scores, calibration):
         row["metric_n"] = metric_n
         row["indicative_only"] = metric_n < 30
         row["metric_basis"] = f"{metric} on {metric_n} public items"
-        row["public"] = bounded((native["score"]-100*chance)/(1-chance))
+        row["public"] = public_skill(native["score"], chance)
         row["public_se"] = native["se"]/(1-chance) if native["se"] is not None else None
         # Endpoint observations and singletons must not give perfectly precise predictions.
         row["sample_noise"] = max(row["public_se"] or 0., 50/math.sqrt(metric_n)/(1-chance))
@@ -253,6 +263,103 @@ def near_top_order(rows, parent_rows=None, calibration_path=None):
     return result
 
 
+def rank_case_groups(run, a, b, support):
+    loader = run["loader"]["PV-HF"]
+    if loader.get("source") != "expanded public TUNE roster":
+        raise ValueError("this PV-HF sample has no verified within-benchmark case groups")
+    try:
+        raw = items.TUNE_ROSTER.read_bytes()
+    except OSError as exc:
+        raise ValueError("pinned TUNE case roster cannot be read") from exc
+    if hashlib.sha256(raw).hexdigest() != RANK_ROSTER_SHA256:
+        raise ValueError("pinned TUNE case roster digest mismatch")
+    assignments = pv_hf_assignments(run, a)
+    needed = {rid for rid, (bid, _) in assignments.items() if bid in support}
+    grouped = {bid: defaultdict(list) for bid in support}
+    seen = set()
+    for row in csv.DictReader(io.StringIO(raw.decode("utf-8"))):
+        rid, bid, track, group = (row[k] for k in ("run_id", "catalog_id", "track", "group_id"))
+        if rid not in needed:
+            continue
+        if rid in seen or assignments[rid] != (bid, track) or not group:
+            raise ValueError("scored PV-HF rows disagree with pinned TUNE case assignments")
+        grouped[bid][group].append((100 * a[rid], 100 * b[rid]))
+        seen.add(rid)
+    if needed != seen:
+        raise ValueError("some scored PV-HF rows are absent from the pinned TUNE case roster")
+    # Keep both runs together and preserve the original row weighting when group sizes vary.
+    totals = {}
+    for bid, groups in grouped.items():
+        totals[bid] = []
+        for _, pairs in sorted(groups.items()):
+            x, y = zip(*pairs)
+            totals[bid].append((math.fsum(x), math.fsum(y), len(pairs)))
+    return totals
+
+
+def paired_rank_interval(run, a, b, hf_calibration, support):
+    """Sampling only, conditional on the matched public case groups and fixed rank fit."""
+    calibration = load_rank_calibration()
+    chances = {}
+    for bid in calibration["weights"]:
+        bench = hf_calibration["benchmarks"][bid]
+        if bench["metric"] != "accuracy" or not 0 <= bench["chance"] < 1:
+            raise ValueError(f"benchmark {bid} has no supported row accuracy and chance correction")
+        chances[bid] = bench["chance"]
+    grouped = rank_case_groups(run, a, b, support)
+    sparse = []
+    for bid, groups in grouped.items():
+        sizes = [n for _, _, n in groups]
+        n = sum(sizes)
+        if n != support[bid]["scored_rows"] or not n:
+            raise ValueError(f"case groups do not account for the scored rows of benchmark {bid}")
+        effective = n**2 / sum(size**2 for size in sizes)
+        support[bid].update(case_groups=len(groups), effective_case_groups=effective)
+        if effective < RANK_MIN_GROUPS:
+            sparse.append(f"{bid} ({effective:.1f})")
+    if sparse:
+        raise ValueError(f"need at least {RANK_MIN_GROUPS} effective paired case groups per benchmark. "
+                         f"Benchmarks below the minimum are {', '.join(sparse)}")
+
+    rng = Random("reax-yardstick-rank-cases-v1")
+    draws = []
+    for _ in range(RANK_REPLICATES):
+        left, right = {}, {}
+        for bid, groups in grouped.items():
+            x, y, sizes = zip(*rng.choices(groups, k=len(groups)))
+            n = sum(sizes)
+            left[bid] = public_skill(math.fsum(x) / n, chances[bid])
+            right[bid] = public_skill(math.fsum(y) / n, chances[bid])
+        draws.append(rank_score(left, calibration) - rank_score(right, calibration))
+    draws.sort()
+    # Drop an equal number from each tail so swapping runs negates and reverses the endpoints.
+    tail = RANK_REPLICATES // 40
+    bounds = [draws[tail], draws[-tail-1]]
+    return {"available": True, "bounds": bounds, "level": 0.95, "replicates": RANK_REPLICATES,
+            "method": "paired_case_bootstrap_within_benchmark", "constant_resamples": draws[0] == draws[-1],
+            "indicative_only": any(row["effective_case_groups"] < 30 for row in support.values())}
+
+
+def rank_resolution_lines(resolution):
+    counts = [row["scored_rows"] for row in resolution["benchmarks"].values()]
+    lo, hi = min(counts), max(counts)
+    counts_text = str(lo) if lo == hi else f"{lo}–{hi}"
+    covered = sum(n > 0 for n in counts)
+    lines = [f"PV-HF rank support covers {covered}/{len(counts)} benchmarks "
+             f"({counts_text} scored rows per benchmark)."]
+    if pair := resolution.get("paired_interval"):
+        if not pair["available"]:
+            return lines + [f"Paired sampling interval unavailable. {pair['reason'].rstrip('.')}."]
+        low, high = pair["bounds"]
+        lines.append(f"The 95% paired public-case resampling interval for the delta is [{low:+.2f}, {high:+.2f}] "
+                     "rank-score points. It reflects the observed public cases under the recorded setups.")
+        if pair["indicative_only"]:
+            lines.append("Indicative only. At least one benchmark has fewer than 30 effective case groups.")
+        if pair["constant_resamples"]:
+            lines.append("The delta was constant across these resamples. This records the resolution of this sample.")
+    return lines
+
+
 def rank_line(rank):
     if not rank["available"]:
         return f"{RANK_TITLE} (top-band ordering signal only): {rank['reason']}."
@@ -374,6 +481,8 @@ def md(report):
                       f"{forecast['support']['requests']:,} D1 requests."])
     if rank := report.get("near_top_relative_order"):
         lines.extend(["", rank_line(rank)])
+        if resolution := rank.get("sampling_resolution"):
+            lines.extend(["", *rank_resolution_lines(resolution)])
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
                   *[s+"\n" for s in report["notes"]]])
     if "paired_comparison" in report:
@@ -564,7 +673,20 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
         except (AttributeError, KeyError, TypeError, ArithmeticError) as exc:
             # A malformed parent may only remove this optional comparison, never the run's own report.
             parent_rows = ValueError(f"parent run data is malformed ({type(exc).__name__})")
-    report["near_top_relative_order"] = near_top_order(rows, parent_rows)
+    rank = near_top_order(rows, parent_rows)
+    support = {bid: {"scored_rows": rows.get(bid, {}).get("n", 0)} for bid in calibration["full"]["weights"]}
+    if any(row["scored_rows"] for row in support.values()):
+        resolution = {"benchmarks": support}
+        if rank.get("parent", {}).get("available"):
+            try:
+                resolution["paired_interval"] = paired_rank_interval(
+                    run, scores["PV-HF"], parent_scores["PV-HF"], calibration, support)
+            except OSError:
+                resolution["paired_interval"] = {"available": False, "reason": "rank calibration cannot be read"}
+            except ValueError as exc:
+                resolution["paired_interval"] = {"available": False, "reason": str(exc)}
+        rank["sampling_resolution"] = resolution
+    report["near_top_relative_order"] = rank
     atomic_write_json(out/"direction.json", report)
     atomic_write_text(out/"direction.md", md(report))
     return report
