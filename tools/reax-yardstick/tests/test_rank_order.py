@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from reax_yardstick import direction
+from reax_yardstick import direction, items
 from reax_yardstick.__main__ import main
 from reax_yardstick.common import atomic_write_json
 
@@ -23,7 +23,8 @@ def rows_for(skills):
     return {i: {"public": v} for i, v in skills.items()}
 
 
-def write_run(out, drop=(), worse=None):
+def write_run(out, drop=(), worse=None, manifest=None, content="a" * 64, rename=None):
+    """Finished run on the shipped manifest with verified, fully scored PV-HF support (the paired preconditions)."""
     scores = {}
     ids = {}
     for n, bid in enumerate(IDS):
@@ -31,11 +32,17 @@ def write_run(out, drop=(), worse=None):
             continue
         for k in range(40):
             key = f"hf-{bid}-{k}"
+            key = (rename or {}).get(key, key)
             ids[key] = bid
             scores[key] = float(k >= (worse or {}).get(bid, 0) and (k + n) % 5 != 0)
-    run = {"model": "example/fake", "items_manifest_sha256": "synthetic",
-           "loader": {"PV-HF": {"benchmark_ids": ids}},
-           "families": {"PV-HF": {"mean": 100 * sum(scores.values()) / len(scores), "se": 1., "n": len(scores)}}}
+    support = {"PV-HF": content}
+    run = {"model": "example/fake", "revision": "b" * 40,
+           "items_manifest_sha256": manifest or items.manifest()["manifest_sha256"],
+           "weights_declared": dict(items.WEIGHTS),
+           "loader": {"PV-HF": {"benchmark_ids": ids, "indexed": len(scores), "loaded": len(scores),
+                                "source": "expanded public TUNE roster"}},
+           "families": {"PV-HF": {"mean": 100 * sum(scores.values()) / len(scores), "se": 1., "n": len(scores)}},
+           "provenance": {"item_set_hashes": {"families": support, "scored_families": dict(support)}}}
     atomic_write_json(out / "yardstick.json", run)
     atomic_write_json(out / "yardstick.items.json", {"PV-HF": scores})
 
@@ -146,7 +153,9 @@ class RankOrderTests(unittest.TestCase):
         versus = paired["near_top_relative_order"]["parent"]
         self.assertEqual(versus["direction"], "peer_above")
         self.assertGreater(versus["delta"], 0)
-        self.assertIn(f"above the parent by {versus['delta']:+.2f}", markdown)
+        self.assertEqual(paired["paired_comparison"]["status"], "ok")
+        self.assertIn(f"above the parent by {versus['delta']:.2f}.", markdown)
+        self.assertNotIn("parent by +", markdown)
 
         write_run(out, drop=("57",))
         code, missing, markdown = self.cli(out)
@@ -155,6 +164,88 @@ class RankOrderTests(unittest.TestCase):
         self.assertIn("benchmark IDs 57", missing["near_top_relative_order"]["reason"])
         self.assertIn(f"{direction.RANK_TITLE} (top-band ordering signal only): not computed: missing", markdown)
         self.assertFalse(missing["positions"]["HF DI Full"]["available"])
+
+    def test_cli_parent_requires_paired_pv_hf_support(self):
+        """#130961: complete 18-feature runs on different support must not get a parent rank comparison."""
+        out, parent = self.root / "run", self.root / "parent"
+        out.mkdir(), parent.mkdir()
+        write_run(out)
+        _, alone, _ = self.cli(out)
+        score = alone["near_top_relative_order"]["rank_score"]
+
+        def compare(**kwargs):
+            write_run(parent, worse={"57": 10}, **kwargs)
+            code, result, markdown = self.cli(out, "--parent", str(parent), "--margin", "0.5")
+            self.assertEqual(code, 0)
+            rank = result["near_top_relative_order"]
+            self.assertTrue(rank["available"])
+            self.assertEqual(rank["rank_score"], score)  # the standalone 18-feature score is retained
+            return result, rank, markdown
+
+        cases = {
+            "manifest": ({"manifest": "c" * 64}, "same shipped item manifest"),
+            "scored IDs": ({"rename": {"hf-57-3": "hf-57-other"}}, "PV-HF item content or selected IDs differ"),
+            "content": ({"content": "d" * 64}, "PV-HF item content or selected IDs differ"),
+        }
+        for name, (kwargs, reason) in cases.items():
+            with self.subTest(name):
+                result, rank, markdown = compare(**kwargs)
+                self.assertEqual(result["paired_comparison"]["status"], "unavailable")
+                self.assertEqual(rank["parent"]["available"], False)
+                self.assertNotIn("delta", rank["parent"])
+                self.assertIn(reason, rank["parent"]["reason"])
+                self.assertIn(reason, result["paired_comparison"]["reason"])
+                line = [s for s in markdown.splitlines() if s.startswith(direction.RANK_TITLE)][0]
+                self.assertIn(f"rank score {score:.2f}, parent not compared:", line)
+                self.assertNotIn("the parent by", line)
+
+        # #130972: malformed or self-inconsistent parents remove only the optional parent comparison.
+        def corrupt(edit):
+            write_run(parent, worse={"57": 10})
+            run, scores = (json.loads((parent / f).read_text()) for f in ("yardstick.json", "yardstick.items.json"))
+            edit(run, scores)
+            atomic_write_json(parent / "yardstick.json", run)
+            atomic_write_json(parent / "yardstick.items.json", scores)
+            code, result, markdown = self.cli(out, "--parent", str(parent), "--margin", "0.5")
+            self.assertEqual(code, 0)
+            self.assertEqual(strip_rank(result)["positions"], alone["positions"])
+            rank = result["near_top_relative_order"]
+            self.assertEqual(rank["rank_score"], score)
+            self.assertFalse(rank["parent"]["available"])
+            self.assertNotIn("the parent by", markdown)
+            return rank["parent"]["reason"]
+
+        def null_metrics(run, scores):
+            run["hf_sample_metrics"] = None
+
+        def array_scores(run, scores):
+            scores["PV-HF"] = list(scores["PV-HF"].values())
+
+        def count_mismatch(run, scores):
+            scores["PV-HF"].pop("hf-57-3")
+            run["families"]["PV-HF"]["n"] = len(scores["PV-HF"]) + 1
+
+        self.assertIn("malformed (AttributeError)", corrupt(null_metrics))
+        self.assertIn("not scored in both runs", corrupt(array_scores))
+        self.assertIn("PV-HF item content or selected IDs differ", corrupt(count_mismatch))
+
+        # Matched support: unchanged comparison, unsigned magnitude in prose, signed delta in JSON.
+        result, rank, markdown = compare()
+        self.assertEqual(result["paired_comparison"]["status"], "ok")
+        self.assertEqual(rank["parent"]["direction"], "peer_above")
+        self.assertGreater(rank["parent"]["delta"], 0)
+        self.assertIn(f"above the parent by {rank['parent']['delta']:.2f}.", markdown)
+        write_run(parent)
+        _, tie, markdown = self.cli(out, "--parent", str(parent), "--margin", "0.5")
+        self.assertEqual(tie["near_top_relative_order"]["parent"]["direction"], "tie")
+        self.assertIn(f"rank score {score:.2f}, tied with the parent.", markdown)
+        write_run(parent)
+        write_run(out, worse={"57": 10})
+        _, below, markdown = self.cli(out, "--parent", str(parent), "--margin", "0.5")
+        versus = below["near_top_relative_order"]["parent"]
+        self.assertEqual(versus["direction"], "peer_below")
+        self.assertLess(versus["delta"], 0)
+        self.assertIn(f"below the parent by {-versus['delta']:.2f}.", markdown)
 
 
 if __name__ == "__main__":

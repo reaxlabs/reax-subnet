@@ -60,10 +60,32 @@ def groups_for(fam, ids, run, parent):
     return {rid: rid for rid in ids}
 
 
-def clusters(run, scores, parent, parent_scores):
+def same_manifest(run, parent):
     if (run.get("items_manifest_sha256") != parent.get("items_manifest_sha256")
             or run.get("items_manifest_sha256") != items.manifest()["manifest_sha256"]):
         raise ValueError("runs must use the same shipped item manifest")
+
+
+def matched_family(run, parent, fam, a, b):
+    if a.keys() != b.keys() or content_support(run, fam) != content_support(parent, fam):
+        raise ValueError(f"{fam} item content or selected IDs differ between runs")
+    check_family_scores(run, fam, a)
+    check_family_scores(parent, fam, b)
+
+
+def family_support(run, scores, parent, parent_scores, fam):
+    """The paired checks for one family alone: shipped manifest, exact scored IDs, content identity, sampling."""
+    same_manifest(run, parent)
+    a, b = scores.get(fam), parent_scores.get(fam)
+    if not isinstance(a, dict) or not isinstance(b, dict) or not a or not b:
+        raise ValueError(f"{fam} is not scored in both runs")
+    matched_family(run, parent, fam, a, b)
+    if run.get("loader", {}).get(fam, {}).get("source") != parent.get("loader", {}).get(fam, {}).get("source"):
+        raise ValueError(f"{fam} uses different sampling protocols")
+
+
+def clusters(run, scores, parent, parent_scores):
+    same_manifest(run, parent)
     for side, record, item_scores in (("candidate", run, scores), ("parent", parent, parent_scores)):
         for fam in items.WEIGHTS:
             family_scores = item_scores.get(fam, {})
@@ -80,10 +102,7 @@ def clusters(run, scores, parent, parent_scores):
         if fam not in families:
             continue
         a, b = scores[fam], parent_scores[fam]
-        if a.keys() != b.keys() or content_support(run, fam) != content_support(parent, fam):
-            raise ValueError(f"{fam} item content or selected IDs differ between runs")
-        check_family_scores(run, fam, a)
-        check_family_scores(parent, fam, b)
+        matched_family(run, parent, fam, a, b)
         by_group = defaultdict(list)
         for rid, group in groups_for(fam, sorted(a), run, parent).items():
             by_group[group].append(a[rid] - b[rid])

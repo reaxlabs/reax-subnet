@@ -198,7 +198,8 @@ def rank_skills(rows, ids):
 
 
 def near_top_order(rows, parent_rows=None, calibration_path=None):
-    """Rank field for this run; parent_rows (rows or the ValueError from reading them) adds a same-support comparison."""
+    """Rank field for this run. parent_rows (rows, or the ValueError from checking or reading them) adds a parent
+    comparison; callers pass rows only after paired.family_support has matched the PV-HF support of both runs."""
     result = {"available": False, "label": RANK_LABEL}
     try:
         calibration = load_rank_calibration(calibration_path)
@@ -225,9 +226,13 @@ def rank_line(rank):
         return f"{RANK_TITLE} (top-band ordering signal only): {rank['reason']}."
     line = f"{RANK_TITLE}: rank score {rank['rank_score']:.2f}"
     if parent := rank.get("parent"):
-        side = {"peer_above": "above", "peer_below": "below", "tie": "tied with"}
-        line += (f", {side[parent['direction']]} the parent by {parent['delta']:+.2f}" if parent["available"]
-                 else f", {parent['reason']}")
+        if not parent["available"]:
+            line += f", {parent['reason']}"
+        elif parent["direction"] == "tie":
+            line += ", tied with the parent"
+        else:
+            side = "above" if parent["direction"] == "peer_above" else "below"
+            line += f", {side} the parent by {abs(parent['delta']):.2f}"
     return f"{line}. This is a {rank['label']}"
 
 
@@ -518,9 +523,14 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
         report["paired_parent"] = {key: parent_run.get(key) for key in ("model", "revision", "provenance")}
         report["paired_comparison"] = paired.comparison(run, scores, parent_run, parent_scores, margin)
         try:
+            # Same paired checks as paired_comparison, limited to the PV-HF family the rank score reads.
+            paired.family_support(run, scores, parent_run, parent_scores, "PV-HF")
             parent_rows = aggregate_run(parent_run, parent_scores.get("PV-HF", {}), calibration)
         except ValueError as exc:
             parent_rows = exc
+        except (AttributeError, KeyError, TypeError) as exc:
+            # A malformed parent may only remove this optional comparison, never the run's own report.
+            parent_rows = ValueError(f"parent run data is malformed ({type(exc).__name__})")
     report["near_top_relative_order"] = near_top_order(rows, parent_rows)
     atomic_write_json(out/"direction.json", report)
     atomic_write_text(out/"direction.md", md(report))
