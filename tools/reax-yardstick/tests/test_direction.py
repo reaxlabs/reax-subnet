@@ -65,6 +65,7 @@ class TestDirection(unittest.TestCase):
         self.assertIn(direction.PRIVATE_NOTE, box[-1])
         self.assertLess(markdown.index("What to work on"), markdown.index("Progress toward #1 on all three"))
         self.assertIn("synthetic public-only fixture",markdown)
+
         self.assertEqual(["25","28"],result["largest_gaps"])
         a,b = (result["benchmarks"][key] for key in ("25","28"))
         self.assertEqual(a["expected_combined"], a["expected_private"])
@@ -86,6 +87,66 @@ class TestDirection(unittest.TestCase):
         self.assertTrue(all(f["kind"]=="public-test" for f in result["families"].values()))
         self.assertEqual(b["kind"],"public-test")
         self.assertEqual(result["provenance"]["engine"]["version"],"unknown")
+
+    def test_cli_writes_versioned_forecast_for_matching_revision(self):
+        self.run["revision"] = "1" * 40
+        atomic_write_json(self.out / "yardstick.json", self.run)
+        forecast_path = self.out / "forecast.json"
+        forecast = {
+            "schema": "hfdi-forecast/1",
+            "kind": "estimated_hfdi_full",
+            "evaluation_version": "hfdi-full-forecast-v4-sv3-d1-2c771ebe",
+            "source_kind": "archive_replay",
+            "repo": self.run["model"],
+            "revision": self.run["revision"],
+            "base_family": "gemma4-31b",
+            "score": 72.89916888645458,
+            "support": {"cells": 166, "requests": 6720, "projection_sha256": direction.HFDI_FORECAST_PROJECTION},
+            "evidence": dict(direction.HFDI_FORECAST_PINS, native_unit_receipt_sha256="a" * 64,
+                             native_pools_sha256="b" * 64, native_archive_index_sha256="c" * 64),
+        }
+
+        def write_forecast():
+            raw = json.dumps(forecast, sort_keys=True, separators=(",", ":")).encode()
+            atomic_write_json(forecast_path, dict(forecast, content_sha256=hashlib.sha256(raw).hexdigest()))
+
+        write_forecast()
+        argv = ["direction", "--out", str(self.out), "--refs", str(FIXTURE),
+                "--hfdi-forecast", str(forecast_path), "--json"]
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(main(argv), 0)
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(result["hfdi_forecast"]["score"], forecast["score"])
+        self.assertEqual(set(result["positions"]), {"HF DI Full", "JevBench"})
+        self.assertIn("forecast v4 (historical archive): 72.90", (self.out / "direction.md").read_text())
+
+        atomic_write_json(forecast_path, dict(forecast, content_sha256="0" * 64))
+        with self.assertRaisesRegex(SystemExit, "content digest mismatch"):
+            main(argv)
+        forecast["support"]["projection_sha256"] = "d" * 64
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "missing its frozen D1 support"):
+            main(argv)
+        forecast["support"]["projection_sha256"] = direction.HFDI_FORECAST_PROJECTION
+        forecast["evidence"]["scorer_sha256"] = "d" * 64
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "provenance does not match"):
+            main(argv)
+        forecast["evidence"]["scorer_sha256"] = direction.HFDI_FORECAST_PINS["scorer_sha256"]
+        forecast["base_family"] = 123
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "no resolved base family"):
+            main(argv)
+        forecast["base_family"] = "gemma4-31b"
+        forecast["evidence"]["native_archive_index_sha256"] = int("3" * 64)
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "provenance does not match"):
+            main(argv)
+        forecast["evidence"]["native_archive_index_sha256"] = "c" * 64
+        forecast["revision"] = "2" * 40
+        write_forecast()
+        with self.assertRaisesRegex(SystemExit, "model or revision differs"):
+            main(argv)
 
     def test_public_check_excludes_target_and_respects_sampling_margin(self):
         def check(scores, noise=0.):

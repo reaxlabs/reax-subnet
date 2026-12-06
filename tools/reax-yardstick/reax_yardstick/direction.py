@@ -1,7 +1,10 @@
 """Describe public measurements and their estimated distance from published references."""
 from collections import defaultdict
+import hashlib
+import json
 import math
 from pathlib import Path
+import re
 from statistics import mean, stdev
 
 from . import direction_refs as refs
@@ -19,6 +22,13 @@ SAMPLE_HINT = ("For more items, rerun with --hf-per-benchmark 100 --di-suite <su
 PRIVATE_NOTE = ("About 40 % of HF DI Full comes from private new-domain decisions that public items "
                 "cannot measure; our own analysis finds this is where most models differ at the top.")
 OUTSIDE = "not estimated: outside the calibrated cohort"
+HFDI_FORECAST_PROJECTION = "493bfd9669aa48b3c6e10a8a46319f5d67f4914928dfd0da17900a82c1e57db9"
+HFDI_FORECAST_PINS = {
+    "scorer_sha256": "02c41a41af6536da20881f846d964a7c5103bb62e3d15fcb8e3def78301694f3",
+    "transform_sha256": "2c771ebe457d906d4d183d19dc8f8eb817835899051eb9fb0b9c9ad424e8dfbf",
+    "d1_manifest_sha256": "85914f4e6ebca53f7389e53e0a58054d27cf7fcff1a2259d50b642258cb7f268",
+}
+HFDI_FORECAST_SOURCE_PINS = {"native_run": "native_runtime_sha256", "archive_replay": "native_archive_index_sha256"}
 
 
 def bounded(x):
@@ -250,6 +260,10 @@ def md(report):
         else:
             lines.append(f"| {name} | — | — | {pos['reason']} |")
     lines.extend(snapshot_lines(report))
+    if forecast := report.get("hfdi_forecast"):
+        source = "historical archive" if forecast["source_kind"] == "archive_replay" else "native D1 run"
+        lines.extend(["", f"HF DI Full forecast v4 ({source}): {forecast['score']:.2f} on "
+                      f"{forecast['support']['requests']:,} D1 requests."])
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
                   *[s+"\n" for s in report["notes"]]])
     if "paired_comparison" in report:
@@ -370,7 +384,43 @@ def quality(row):
     return "indicative only" if row["indicative_only"] else "sample"
 
 
-def write_direction(out, refs_path=None, params_b=None, architecture=None, *, parent=None, margin=None):
+def load_hfdi_forecast(path, run):
+    forecast = read_json(path)
+    if not isinstance(forecast, dict):
+        raise ValueError("HF DI forecast must be a JSON object")
+    body = {key: value for key, value in forecast.items() if key != "content_sha256"}
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    if hashlib.sha256(raw).hexdigest() != forecast.get("content_sha256"):
+        raise ValueError("HF DI forecast content digest mismatch")
+    if (forecast.get("schema") != "hfdi-forecast/1" or forecast.get("kind") != "estimated_hfdi_full"
+            or forecast.get("evaluation_version") != "hfdi-full-forecast-v4-sv3-d1-2c771ebe"
+            or forecast.get("source_kind") not in HFDI_FORECAST_SOURCE_PINS):
+        raise ValueError("Unsupported HF DI forecast recipe or source")
+    if (not run.get("revision") or (forecast.get("repo"), forecast.get("revision"))
+            != (run.get("model"), run.get("revision"))):
+        raise ValueError("HF DI forecast model or revision differs from this run")
+    support = forecast.get("support")
+    if (not isinstance(support, dict) or (support.get("cells"), support.get("requests")) != (166, 6720)
+            or support.get("projection_sha256") != HFDI_FORECAST_PROJECTION):
+        raise ValueError("HF DI forecast is missing its frozen D1 support")
+    evidence = forecast.get("evidence")
+    source_pin = HFDI_FORECAST_SOURCE_PINS[forecast["source_kind"]]
+    digest_fields = ("native_unit_receipt_sha256", "native_pools_sha256", source_pin)
+    if (not isinstance(evidence, dict) or any(evidence.get(key) != value for key, value in HFDI_FORECAST_PINS.items())
+            or any(not isinstance(evidence.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", evidence[key])
+                   for key in digest_fields)):
+        raise ValueError("HF DI forecast provenance does not match the pinned recipe")
+    base_family = forecast.get("base_family")
+    if not isinstance(base_family, str) or not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", base_family):
+        raise ValueError("HF DI forecast has no resolved base family")
+    score = forecast.get("score")
+    if type(score) not in (int, float) or not math.isfinite(score):
+        raise ValueError("HF DI forecast estimate must be finite")
+    return forecast
+
+
+def write_direction(out, refs_path=None, params_b=None, architecture=None, *, parent=None, margin=None,
+                    hfdi_forecast=None):
     out = Path(out)
     run = read_json(out/"yardstick.json")
     scores = read_json(out/"yardstick.items.json")
@@ -384,6 +434,8 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
     rows = aggregate_run(run,scores.get("PV-HF",{}),calibration)
     report = make_report(run,rows,calibration,board,references,notes,refs.REFS_DIR/"crossindex.json",
                          params_b, architecture)
+    if hfdi_forecast is not None:
+        report["hfdi_forecast"] = load_hfdi_forecast(hfdi_forecast, run)
     if parent is not None:
         parent_run = read_json(parent/"yardstick.json")
         parent_scores = read_json(parent/"yardstick.items.json")
