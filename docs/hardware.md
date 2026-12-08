@@ -10,6 +10,7 @@ the card but that your runtime reproduces the reference (see [CALIBRATION.md](CA
 
 Cards below the class (for example 48 GB for s1-pro) cannot hold the weights plus KV cache; a quantised build
 is not the reference and is struck.
+You can rent these GPUs by the hour on Lium: https://lium.io/gpu/h100
 
 ## s1-pro pool: Rune until Fri 30 Oct 2026 09:00 UTC, mammoth-1 from then (release 1.2.0rc11.post8.1)
 
