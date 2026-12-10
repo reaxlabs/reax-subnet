@@ -57,6 +57,10 @@ on:
         description: "Source for reax-miner, the miner image (empty = skip). New tags only: the 2 Nov digests are never moved."
         type: string
         default: ""
+      eu_answer_test_pilot_delta:
+        description: "Verify or publish the reviewed EU answer-test pilot from its fixed, content-addressed delta."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,8 +70,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  eu-answer-test-pilot:
+    if: github.repository == 'reaxlabs/reax-subnet' && github.ref == 'refs/heads/main' && inputs.eu_answer_test_pilot_delta
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DELTA: ttl.sh/reax-pilot-delta-94cd6f2e1153a8da-1210@sha256:94cd6f2e1153a8da909b7ab8cd168c083b62b0a3dcffede6346cc81a4380a82b
+      CRANE_VERSION: v0.22.1
+      CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the reviewed pilot delta
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/crane.tgz" \
+            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $RUNNER_TEMP/crane.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/crane.tgz" -C "$RUNNER_TEMP" crane
+          "$RUNNER_TEMP/crane" blob "$DELTA" > "$RUNNER_TEMP/pilot-delta.tar.gz"
+          python3 .github/scripts/publish-answer-test-pilot.py "$RUNNER_TEMP/pilot-delta.tar.gz" --verify-archive
+      - name: Verify the destination and publish when requested
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$PUBLISH" = true ]; then args+=(--publish); fi
+          python3 .github/scripts/publish-answer-test-pilot.py "$RUNNER_TEMP/pilot-delta.tar.gz" "${args[@]}"
+
   copy:
-    if: github.repository == 'reaxlabs/reax-subnet' && github.ref == 'refs/heads/main'
+    if: github.repository == 'reaxlabs/reax-subnet' && github.ref == 'refs/heads/main' && !inputs.eu_answer_test_pilot_delta
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
