@@ -360,6 +360,30 @@ def rank_resolution_lines(resolution):
     return lines
 
 
+def paired_rank_direction(resolution):
+    interval = resolution.get("paired_interval", {})
+    if not interval.get("available"):
+        status = "unavailable"
+    else:
+        low, high = interval["bounds"]
+        if low > 0:
+            status = "above"
+        elif high < 0:
+            status = "below"
+        else:
+            status = "unresolved"
+    return {"status": status, "unit": "yardstick_rank_score_points",
+            "basis": "paired_public_case_sampling_interval", "comparison": "run_minus_parent"}
+
+
+PAIRED_RANK_DIRECTION_TEXT = {
+    "above": "The paired public-case interval puts the Yardstick rank-score delta above zero.",
+    "below": "The paired public-case interval puts the Yardstick rank-score delta below zero.",
+    "unresolved": "The paired public-case interval includes zero, leaving the Yardstick rank-score direction uncertain.",
+    "unavailable": "A paired public-case interval for the Yardstick rank-score delta is unavailable.",
+}
+
+
 def rank_line(rank):
     if not rank["available"]:
         return f"{RANK_TITLE} (top-band ordering signal only): {rank['reason']}."
@@ -480,7 +504,10 @@ def md(report):
         lines.extend(["", f"HF DI Full forecast v4 ({source}): {forecast['score']:.2f} on "
                       f"{forecast['support']['requests']:,} D1 requests."])
     if rank := report.get("near_top_relative_order"):
-        lines.extend(["", rank_line(rank)])
+        line = rank_line(rank)
+        if comparison := rank.get("paired_direction"):
+            line += " " + PAIRED_RANK_DIRECTION_TEXT[comparison["status"]]
+        lines.extend(["", line])
         if resolution := rank.get("sampling_resolution"):
             lines.extend(["", *rank_resolution_lines(resolution)])
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
@@ -686,6 +713,8 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
             except ValueError as exc:
                 resolution["paired_interval"] = {"available": False, "reason": str(exc)}
         rank["sampling_resolution"] = resolution
+    if parent is not None:
+        rank["paired_direction"] = paired_rank_direction(rank.get("sampling_resolution", {}))
     report["near_top_relative_order"] = rank
     atomic_write_json(out/"direction.json", report)
     atomic_write_text(out/"direction.md", md(report))

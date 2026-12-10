@@ -103,6 +103,8 @@ class PairedTests(unittest.TestCase):
             report = json.loads(stdout.getvalue())
             self.assertEqual(report.pop("paired_comparison"), self.report())
             self.assertEqual(report.pop("paired_parent")["model"], "org/parent")
+            self.assertNotIn("paired_direction", ordinary["near_top_relative_order"])
+            self.assertEqual(report["near_top_relative_order"].pop("paired_direction")["status"], "unavailable")
             self.assertEqual(report, ordinary)
             saved = (candidate / "direction.md").read_text()
             self.assertIn("Probability that this clears the margin of +50.00 points", saved)

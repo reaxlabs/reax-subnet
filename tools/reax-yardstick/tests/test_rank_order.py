@@ -133,6 +133,7 @@ class RankOrderTests(unittest.TestCase):
         self.assertEqual(code, 0)
         rank = result["near_top_relative_order"]
         self.assertTrue(rank["available"] and result["positions"]["HF DI Full"]["available"])
+        self.assertNotIn("paired_direction", rank)
         skills = {i: result["benchmarks"][i]["public"] for i in IDS}
         self.assertEqual(rank["rank_score"], direction.rank_score(skills, self.cal))
         self.assertEqual(rank["calibration_sha256"], direction.RANK_CALIBRATION_SHA256)
@@ -168,6 +169,39 @@ class RankOrderTests(unittest.TestCase):
         self.assertIn(f"{direction.RANK_TITLE} (top-band ordering signal only): not computed: missing", markdown)
         self.assertFalse(missing["positions"]["HF DI Full"]["available"])
 
+    def test_paired_sampling_direction_is_reported_next_to_point_estimate(self):
+        out, parent = self.root / "run", self.root / "parent"
+        out.mkdir(), parent.mkdir()
+        write_run(out)
+        write_run(parent, worse={"57": 10})
+        cases = {
+            "above": ((1, 2), "above zero"),
+            "below": ((-2, -1), "below zero"),
+            "crosses": ((-1, 2), "includes zero"),
+            "touches_low": ((0, 2), "includes zero"),
+            "touches_high": ((-2, 0), "includes zero"),
+            "tied": ((0, 0), "includes zero"),
+        }
+        for case, (bounds, text) in cases.items():
+            with self.subTest(case):
+                interval = {"available": True, "bounds": bounds, "indicative_only": True,
+                            "constant_resamples": bounds[0] == bounds[1]}
+                with patch.object(direction, "paired_rank_interval", return_value=interval):
+                    code, report, markdown = self.cli(out, "--parent", str(parent), "--margin", "0.5")
+                self.assertEqual(code, 0)
+                rank = report["near_top_relative_order"]
+                expected = case if case in {"above", "below"} else "unresolved"
+                self.assertEqual(rank["paired_direction"], {
+                    "status": expected, "unit": "yardstick_rank_score_points",
+                    "basis": "paired_public_case_sampling_interval", "comparison": "run_minus_parent",
+                })
+                self.assertEqual(rank["parent"]["direction"], "peer_above")
+                self.assertEqual(rank["sampling_resolution"]["paired_interval"]["bounds"], list(bounds))
+                summary = next(line for line in markdown.splitlines() if line.startswith(direction.RANK_TITLE))
+                self.assertIn(text, summary)
+                self.assertIn("Indicative only.", markdown)
+                self.assertEqual("constant across these resamples" in markdown, bounds[0] == bounds[1])
+
     def test_cli_parent_requires_paired_pv_hf_support(self):
         """#130961: complete 18-feature runs on different support must not get a parent rank comparison."""
         out, parent = self.root / "run", self.root / "parent"
@@ -195,12 +229,14 @@ class RankOrderTests(unittest.TestCase):
                 result, rank, markdown = compare(**kwargs)
                 self.assertEqual(result["paired_comparison"]["status"], "unavailable")
                 self.assertEqual(rank["parent"]["available"], False)
+                self.assertEqual(rank["paired_direction"]["status"], "unavailable")
                 self.assertNotIn("delta", rank["parent"])
                 self.assertIn(reason, rank["parent"]["reason"])
                 self.assertIn(reason, result["paired_comparison"]["reason"])
                 line = [s for s in markdown.splitlines() if s.startswith(direction.RANK_TITLE)][0]
                 self.assertIn(f"rank score {score:.2f}, parent not compared:", line)
                 self.assertNotIn("the parent by", line)
+                self.assertIn("Yardstick rank-score delta is unavailable", line)
 
         # #130972: malformed or self-inconsistent parents remove only the optional parent comparison.
         def corrupt(edit):
