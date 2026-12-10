@@ -29,6 +29,15 @@ HFDI_FORECAST_PINS = {
     "d1_manifest_sha256": "85914f4e6ebca53f7389e53e0a58054d27cf7fcff1a2259d50b642258cb7f268",
 }
 HFDI_FORECAST_SOURCE_PINS = {"native_run": "native_runtime_sha256", "archive_replay": "native_archive_index_sha256"}
+# Separate rank-only signal on the same 18 public skills as the Full estimate; never an input to that estimate.
+RANK_CALIBRATION_PATH = refs.REFS_DIR / "rank-calibration.json"
+RANK_CALIBRATION_SHA256 = "b607539e835ca9aa6efdca36af40a5443cc03a33f4f57b7d2dbce2b0f0af0c50"
+RANK_TITLE = "Near-top relative-order comparison"
+RANK_LABEL = ("top-band ordering signal only; not an HF DI Full score, interval or rank, and it does not replace the "
+              "calibrated Full estimate. On published 4 Dec 2026 HF aggregate skills (not native Kit runs) it ordered "
+              "44/55 top-11 and 236/300 top-25 pairs correctly, against 33/55 and 219/300 for the calibrated Full "
+              "estimate. It orders ranks 51–100 worse and has larger point error. Compare it only with another run "
+              "measured on the same 18 public skills.")
 
 
 def bounded(x):
@@ -102,6 +111,38 @@ def aggregate_run(run, scores, calibration):
     return result
 
 
+def pv_hf_assignments(run, scored_ids):
+    """Effective benchmark and track per scored PV-HF request, with aggregate_run's lookup and legacy fallback."""
+    loader = run.get("loader", {}).get("PV-HF", {})
+    ids, tracks = loader.get("benchmark_ids"), loader.get("tracks")
+    if ids is None or tracks is None:
+        index = items.load_index("PV-HF")
+        if ids is None:
+            ids = {r["id"]: str(r["catalog_id"]) for r in index}
+        if tracks is None:
+            tracks = {r["id"]: r.get("track") for r in index}
+    if any(rid not in ids for rid in scored_ids):
+        raise ValueError("PV-HF benchmark assignment cannot be resolved for every scored item")
+    return {rid: (str(ids[rid]), tracks.get(rid)) for rid in scored_ids}
+
+
+def parent_rank_support(run, scores, parent, parent_scores):
+    """The optional parent rank comparison needs equal effective PV-HF assignments on the scored IDs and a positive
+    metric denominator for every benchmark the parent scored (#130980, #130992)."""
+    a, b = scores["PV-HF"], parent_scores["PV-HF"]
+    assigned = pv_hf_assignments(parent, b)
+    if pv_hf_assignments(run, a) != assigned:
+        raise ValueError("PV-HF benchmark or track assignments differ between runs")
+    metrics = parent.get("hf_sample_metrics") or {}
+    for bench in {bench for bench, _ in assigned.values()}:
+        native = metrics.get(bench)
+        if native is None:
+            continue
+        n = native["n"]
+        if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+            raise ValueError(f"parent metric count for benchmark {bench} is not a positive integer")
+
+
 def compare(rows, calibration, references):
     gaps = []
     scores = {i: row["public"] for i, row in rows.items()}
@@ -158,6 +199,73 @@ def hf_prediction(rows, model):
     se = math.sqrt(sum((w*rows[i]["sample_noise"])**2 for i,w in weights.items()))
     radius = model["validation"]["abs_error_q95"] + 1.96*se
     return {"available": True, "estimate": bounded(point), "interval": interval(point, radius)}
+
+
+def load_rank_calibration(path=None):
+    raw = Path(path or RANK_CALIBRATION_PATH).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != RANK_CALIBRATION_SHA256:
+        raise ValueError("rank calibration digest mismatch")
+    return json.loads(raw)
+
+
+def rank_score(skills, calibration):
+    """Eval Ship rank_signal.score (#130865): exactly the 18 finite skills, nonnegative weights, no imputation."""
+    weights = calibration["weights"]
+    if len(weights) != 18 or any(not isinstance(w, (int, float)) or not math.isfinite(w) or w < 0
+                                 for w in weights.values()):
+        raise ValueError("invalid nonnegative calibration weights")
+    if set(skills) != set(weights):
+        raise ValueError("exactly the 18 measured skills are required")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in skills.values()):
+        raise ValueError("skills must be finite numbers")
+    return calibration["center"] + calibration["intercept_centered"] + sum(
+        weights[k]*(skills[k]-calibration["center"]) for k in weights)
+
+
+def rank_skills(rows, ids):
+    absent = [i for i in ids if i not in rows or rows[i]["public"] is None]
+    if absent:
+        raise ValueError("missing public skills for benchmark IDs " + ", ".join(absent))
+    return {i: rows[i]["public"] for i in ids}
+
+
+def near_top_order(rows, parent_rows=None, calibration_path=None):
+    """Rank field for this run. parent_rows (rows, or the ValueError from checking or reading them) adds a parent
+    comparison; callers pass rows only after paired.family_support has matched the PV-HF support of both runs."""
+    result = {"available": False, "label": RANK_LABEL}
+    try:
+        calibration = load_rank_calibration(calibration_path)
+        score = rank_score(rank_skills(rows, list(calibration["weights"])), calibration)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        return dict(result, reason=f"not computed: {exc}")
+    result.update(available=True, rank_score=score, calibration_sha256=RANK_CALIBRATION_SHA256,
+                  basis="rank-only; the 18 public skills of the calibrated Full estimate")
+    if parent_rows is not None:
+        try:
+            if isinstance(parent_rows, ValueError):
+                raise parent_rows
+            parent = rank_score(rank_skills(parent_rows, list(calibration["weights"])), calibration)
+        except ValueError as exc:
+            result["parent"] = {"available": False, "reason": f"parent not compared: {exc}"}
+        else:
+            result["parent"] = {"available": True, "delta": score-parent,
+                                "direction": "peer_above" if score > parent else "peer_below" if score < parent else "tie"}
+    return result
+
+
+def rank_line(rank):
+    if not rank["available"]:
+        return f"{RANK_TITLE} (top-band ordering signal only): {rank['reason']}."
+    line = f"{RANK_TITLE}: rank score {rank['rank_score']:.2f}"
+    if parent := rank.get("parent"):
+        if not parent["available"]:
+            line += f", {parent['reason']}"
+        elif parent["direction"] == "tie":
+            line += ", tied with the parent"
+        else:
+            side = "above" if parent["direction"] == "peer_above" else "below"
+            line += f", {side} the parent by {abs(parent['delta']):.2f}"
+    return f"{line}. This is a {rank['label']}"
 
 
 def jev_position(hf, public, params_b, architecture, path):
@@ -264,6 +372,8 @@ def md(report):
         source = "historical archive" if forecast["source_kind"] == "archive_replay" else "native D1 run"
         lines.extend(["", f"HF DI Full forecast v4 ({source}): {forecast['score']:.2f} on "
                       f"{forecast['support']['requests']:,} D1 requests."])
+    if rank := report.get("near_top_relative_order"):
+        lines.extend(["", rank_line(rank)])
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
                   *[s+"\n" for s in report["notes"]]])
     if "paired_comparison" in report:
@@ -436,6 +546,7 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
                          params_b, architecture)
     if hfdi_forecast is not None:
         report["hfdi_forecast"] = load_hfdi_forecast(hfdi_forecast, run)
+    parent_rows = None
     if parent is not None:
         parent_run = read_json(parent/"yardstick.json")
         parent_scores = read_json(parent/"yardstick.items.json")
@@ -443,6 +554,17 @@ def write_direction(out, refs_path=None, params_b=None, architecture=None, *, pa
             raise ValueError("--parent requires yardstick.json and yardstick.items.json from a finished run")
         report["paired_parent"] = {key: parent_run.get(key) for key in ("model", "revision", "provenance")}
         report["paired_comparison"] = paired.comparison(run, scores, parent_run, parent_scores, margin)
+        try:
+            # Same paired checks as paired_comparison, limited to the PV-HF family the rank score reads.
+            paired.family_support(run, scores, parent_run, parent_scores, "PV-HF")
+            parent_rank_support(run, scores, parent_run, parent_scores)
+            parent_rows = aggregate_run(parent_run, parent_scores.get("PV-HF", {}), calibration)
+        except ValueError as exc:
+            parent_rows = exc
+        except (AttributeError, KeyError, TypeError, ArithmeticError) as exc:
+            # A malformed parent may only remove this optional comparison, never the run's own report.
+            parent_rows = ValueError(f"parent run data is malformed ({type(exc).__name__})")
+    report["near_top_relative_order"] = near_top_order(rows, parent_rows)
     atomic_write_json(out/"direction.json", report)
     atomic_write_text(out/"direction.md", md(report))
     return report

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "purpose": "rank-only direction signal; not Full point or interval",
+  "feature_scale": "100 * chance-corrected public skill",
+  "center": 70.0,
+  "intercept_centered": -11.845228151690982,
+  "weights": {
+    "20": 8.386380283404577e-27,
+    "21": 1.5607235337523964e-45,
+    "23": 7.884055484907502e-43,
+    "25": 2.0620914291303308e-46,
+    "28": 0.04671999983110169,
+    "29": 0.01400632212803416,
+    "30": 0.08468286290852674,
+    "32": 6.919594716003806e-55,
+    "43": 0.011382295159364638,
+    "44": 9.205360546136644e-38,
+    "45": 5.801569898843872e-49,
+    "50": 2.290452445960608e-45,
+    "56": 2.6169529080958824e-39,
+    "57": 0.2713235753193313,
+    "58": 0.13495647177191467,
+    "61": 1.5951036471347966e-39,
+    "62": 8.796791239645472e-41,
+    "64": 0.20413407772162154
+  },
+  "training": {
+    "rows": 280,
+    "ridge": 50,
+    "prior": 0.05555555555555555,
+    "excluded": "rank <= 25 and all their approximate lineages",
+    "lineage_precedence": [
+      "meta.base_model",
+      "meta.served_checkpoint",
+      "engine"
+    ]
+  },
+  "aggregate_sources": {
+    "hf_index_sha256": "2d369db9356a3de9fdb693bf15fbd2761c35bca8517e583dba8b7908e4e2ff9f",
+    "hf_revision": "979dc721e2d52a5f7005739304116c199c5c7b73",
+    "snapshot_date": "2026-12-04",
+    "kit_calibration_sha256": "f55bfba2251a9b1603bf02ef81a83faf490f38918457e492107b278a0c9d4888"
+  }
+}
