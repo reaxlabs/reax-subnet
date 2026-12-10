@@ -222,7 +222,11 @@ If you are choosing between revisions, start with the kit's paired family result
 
 In Window 2 Draw 1, 39 entries had both a held-out preview and an official score. Their rank correlation (Spearman) was 0.13. The serving setup could be verified for none of the 39. Neither entry added in the final results had a Kit or held-out preview matched to its exact revision, so final-order predictiveness remains unknown.
 
-In Window 3 Draw 1, 53 entries from 22 holders had both previews and an official score. We took the highest-scoring matched entry per holder and compared the top ten. The Kit Preview composite and held-out Preview each ordered 29 of 45 pairs correctly. Among the 12 pairs separated by at least 0.50 official points, the counts were 8 and 10 respectively. That two-pair advantage is uncertain (paired 95% bootstrap interval for the difference, −100 to +89 percentage points). These figures describe agreement with official Draw 1. None of the three finalists had a Window 3 preview on its exact revision, so final-order accuracy could not be measured. HF Decision Index accuracy on these entries remains unknown.
+We checked both Previews against the [corrected Window 3 results](https://reax.co/releases/w3-2026-12-10-corrected/results.json). By the 9 December 08:00 UTC readiness deadline, 53 of the 104 scored entries, from 22 holders, had both Preview scores on their exact revisions. We took the highest-ranked matched entry per holder and compared the top ten. Kit Preview and held-out Preview each ordered 29 of 45 Draw 1 pairs correctly. Among the 12 pairs separated by at least 0.50 official points, Kit got 8 right and held-out got 10. The paired 95% holder-bootstrap interval for that difference spans −100 to +89 percentage points.
+
+One more entry had both Previews before the first results became public. Including it changes which entries represent the top ten holders. Kit then ordered 30 of 45 Draw 1 pairs correctly and held-out ordered 25. Both got 9 of the 12 pairs with gaps of at least 0.50 points right.
+
+Six of ten corrected Draw 2 finalists had both Previews by the readiness deadline, including two of the three podium entries. Only one of the three podium pairs could be checked. Held-out Preview ordered it correctly and Kit Preview reversed it. The HF Decision Index order of these entries remains unknown.
 
 ### References and offline use
 
