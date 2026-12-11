@@ -199,6 +199,12 @@ class RankOrderTests(unittest.TestCase):
                 self.assertEqual(rank["sampling_resolution"]["paired_interval"]["bounds"], list(bounds))
                 summary = next(line for line in markdown.splitlines() if line.startswith(direction.RANK_TITLE))
                 self.assertIn(text, summary)
+                if expected == "unresolved":
+                    delta = rank["parent"]["delta"]
+                    verdict = direction.PAIRED_RANK_DIRECTION_TEXT[expected]
+                    self.assertIn(f"estimated delta versus parent {delta:+.2f} rank-score points. {verdict}", summary)
+                    self.assertEqual(summary.count(verdict), 1)
+                    self.assertNotIn("above the parent by", summary)
                 self.assertIn("Indicative only.", markdown)
                 self.assertEqual("constant across these resamples" in markdown, bounds[0] == bounds[1])
 

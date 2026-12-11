@@ -385,18 +385,23 @@ PAIRED_RANK_DIRECTION_TEXT = {
 
 
 def rank_line(rank):
+    status = (rank.get("paired_direction") or {}).get("status")
+    verdict = " " + PAIRED_RANK_DIRECTION_TEXT[status] if status else ""
     if not rank["available"]:
-        return f"{RANK_TITLE} (top-band ordering signal only): {rank['reason']}."
+        return f"{RANK_TITLE} (top-band ordering signal only): {rank['reason']}.{verdict}"
     line = f"{RANK_TITLE}: rank score {rank['rank_score']:.2f}"
     if parent := rank.get("parent"):
         if not parent["available"]:
             line += f", {parent['reason']}"
+        elif status == "unresolved":
+            return (f"{RANK_TITLE}: estimated delta versus parent {parent['delta']:+.2f} rank-score points."
+                    f"{verdict} Rank score {rank['rank_score']:.2f}. This is a {rank['label']}")
         elif parent["direction"] == "tie":
             line += ", tied with the parent"
         else:
             side = "above" if parent["direction"] == "peer_above" else "below"
             line += f", {side} the parent by {abs(parent['delta']):.2f}"
-    return f"{line}. This is a {rank['label']}"
+    return f"{line}. This is a {rank['label']}{verdict}"
 
 
 def jev_position(hf, public, params_b, architecture, path):
@@ -504,10 +509,7 @@ def md(report):
         lines.extend(["", f"HF DI Full forecast v4 ({source}): {forecast['score']:.2f} on "
                       f"{forecast['support']['requests']:,} D1 requests."])
     if rank := report.get("near_top_relative_order"):
-        line = rank_line(rank)
-        if comparison := rank.get("paired_direction"):
-            line += " " + PAIRED_RANK_DIRECTION_TEXT[comparison["status"]]
-        lines.extend(["", line])
+        lines.extend(["", rank_line(rank)])
         if resolution := rank.get("sampling_resolution"):
             lines.extend(["", *rank_resolution_lines(resolution)])
     lines.extend(["", report["component_coverage"], "", "Placements are estimates, not results.", "",
